@@ -220,7 +220,7 @@ describe('background mapper — edge cases', () => {
           type: 'entries',
           name: 'Cultural Chameleon',
           entries: [
-            'Some intro text.',
+            'Some intro with {@spell Fireball|XPHB|Fireball}.',
             {
               type: 'table',
               colLabels: ['d8', 'Culture'],
@@ -228,6 +228,7 @@ describe('background mapper — edge cases', () => {
               rows: [
                 ['1', 'Aarakocra'],
                 ['2', 'Dwarf'],
+                ['3', '{@spell Fireball|XPHB|Fireball}'],
               ],
             },
           ],
@@ -236,9 +237,11 @@ describe('background mapper — edge cases', () => {
     })
 
     expect(note.markdown).toContain('Cultural Chameleon')
+    expect(note.markdown).toContain('Some intro with [[spells/fireball|Fireball]].')
     expect(note.markdown).toContain('| d8 | Culture |')
     expect(note.markdown).toContain('| 1 | Aarakocra |')
     expect(note.markdown).toContain('| 2 | Dwarf |')
+    expect(note.markdown).toContain('| 3 | [[spells/fireball\\|Fireball]] |')
   })
 
   it('sorts and deduplicates abilities from weighted choices', async () => {

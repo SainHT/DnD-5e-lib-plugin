@@ -200,6 +200,10 @@ export function preprocessBackgroundTags(value: string): string {
     .replace(/\{@\w+\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, text: string) => text.trim())
 }
 
+function preprocessBackgroundTableCell(value: string): string {
+  return preprocessBackgroundTags(value).replace(/\[\[([^\]|]+)\|([^\]]*)\]\]/g, '[[$1\\|$2]]')
+}
+
 /**
  * Renders a 5e-tools entry tree for a background into plain Markdown prose.
  *
@@ -283,7 +287,7 @@ function renderTable(e: Record<string, unknown>): string {
   for (const row of rows) {
     const cells = Array.isArray(row)
       ? row.map(cell => {
-          if (typeof cell === 'string') return preprocessBackgroundTags(cell)
+          if (typeof cell === 'string') return preprocessBackgroundTableCell(cell)
           if (typeof cell === 'number') return String(cell)
           if (cell && typeof cell === 'object') {
             const c = cell as Record<string, unknown>
