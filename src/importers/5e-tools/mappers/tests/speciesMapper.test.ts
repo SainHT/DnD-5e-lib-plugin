@@ -1,0 +1,264 @@
+import { describe, expect, it } from 'vitest'
+import { mapSpecies } from '../../'
+
+describe('species mapper — 2024 edition (Dragonborn / XPHB)', () => {
+  it('maps frontmatter, tags, subtitle, body, vault-species fence, and export_hash', async () => {
+    const note = await mapSpecies({
+      name: 'Dragonborn',
+      source: 'XPHB',
+      srd52: true,
+      creatureTypes: ['humanoid'],
+      size: ['M'],
+      speed: 30,
+      darkvision: 60,
+      entries: [
+        {
+          type: 'entries',
+          name: 'Draconic Ancestry',
+          entries: [
+            'Your lineage stems from a dragon progenitor.',
+            {
+              type: 'table',
+              caption: 'Draconic Ancestors',
+              colLabels: ['Dragon', 'Damage Type'],
+              colStyles: ['col-6', 'col-6'],
+              rows: [
+                ['Black', 'Acid'],
+                ['Blue', 'Lightning'],
+              ],
+            },
+          ],
+        },
+        {
+          type: 'entries',
+          name: 'Breath Weapon',
+          entries: [
+            'When you take the {@action Attack|XPHB} action, you can exhale energy. You can use this Breath Weapon a number of times equal to your {@variantrule Proficiency|XPHB|Proficiency Bonus}.',
+          ],
+        },
+        {
+          type: 'entries',
+          name: 'Draconic Flight',
+          entries: [
+            'When you reach character level 5, you can channel draconic magic to give yourself temporary flight.',
+          ],
+        },
+      ],
+    })
+
+    expect(note.kind).toBe('species')
+    expect(note.name).toBe('Dragonborn')
+
+    // Frontmatter — edition from XPHB
+    expect(note.markdown).toContain('source: "XPHB"')
+    expect(note.markdown).toContain('edition: "5.5e"')
+    expect(note.markdown).toContain('size: "Medium"')
+    expect(note.markdown).toContain('speed: "30 ft."')
+    expect(note.markdown).toContain('creature_type: "humanoid"')
+    expect(note.markdown).toContain('darkvision: 60')
+
+    // Tags
+    expect(note.markdown).toContain('  - "species"')
+    expect(note.markdown).toContain('  - "size/medium"')
+
+    // Aliases
+    expect(note.markdown).toContain('aliases:')
+    expect(note.markdown).toContain('  - "Dragonborn"')
+
+    // Subtitle in body heading
+    expect(note.markdown).toContain('*Medium, 30 ft. | Source: XPHB*')
+
+    // Trait prose in body
+    expect(note.markdown).toContain('**Draconic Ancestry.** Your lineage stems from a dragon progenitor.')
+
+    // Draconic Flight with level
+    expect(note.markdown).toContain('**Draconic Flight.**')
+    expect(note.markdown).toContain('character level 5')
+
+    // vault-species fence
+    expect(note.markdown).toContain('```vault-species')
+    expect(note.markdown).toContain('traits:')
+    expect(note.markdown).toContain('  - key: draconic_ancestry')
+    expect(note.markdown).toContain('    name: "Draconic Ancestry"')
+    expect(note.markdown).toContain('  - key: breath_weapon')
+    expect(note.markdown).toContain('    name: "Breath Weapon"')
+    expect(note.markdown).toContain('  - key: draconic_flight')
+    expect(note.markdown).toContain('    level: 5')
+
+    // Export hash
+    expect(note.markdown).toMatch(/export_hash: "sha256-[0-9a-f]{12}"/)
+  })
+})
+
+describe('species mapper — older edition (ability field ignored)', () => {
+  it('ignores the ability field entirely — no str/dex/con/int/wis/cha anywhere in output', async () => {
+    const note = await mapSpecies({
+      name: 'Dwarf',
+      source: 'PHB',
+      size: ['M'],
+      speed: 25,
+      // Older-edition ability scores — MUST be ignored
+      ability: [{ con: 2 }],
+      entries: [
+        {
+          type: 'entries',
+          name: 'Darkvision',
+          entries: ['Accustomed to life underground, you have superior vision in dark and dim conditions.'],
+        },
+        {
+          type: 'entries',
+          name: 'Dwarven Resilience',
+          entries: ['You have advantage on saving throws against poison.'],
+        },
+      ],
+    })
+
+    // The ability field must not appear anywhere in the output
+    expect(note.markdown).not.toContain('ability')
+    expect(note.markdown).not.toContain('"str"')
+    expect(note.markdown).not.toContain('"dex"')
+    expect(note.markdown).not.toContain('"con"')
+    expect(note.markdown).not.toContain('"int"')
+    expect(note.markdown).not.toContain('"wis"')
+    expect(note.markdown).not.toContain('"cha"')
+
+    // Normal output still present
+    expect(note.markdown).toContain('source: "PHB"')
+    expect(note.markdown).toContain('edition: "5.0e"')
+    expect(note.markdown).toContain('size: "Medium"')
+    expect(note.markdown).toContain('speed: "25 ft."')
+    expect(note.markdown).toContain('  - key: darkvision')
+    expect(note.markdown).toContain('  - key: dwarven_resilience')
+  })
+})
+
+describe('species mapper — multi-size species', () => {
+  it('maps Small or Medium species with two size tags', async () => {
+    const note = await mapSpecies({
+      name: 'Halfling',
+      source: 'PHB',
+      size: ['S', 'M'],
+      speed: 30,
+      entries: [
+        {
+          type: 'entries',
+          name: 'Lucky',
+          entries: ['When you roll a 1 on the d20 for an attack roll, ability check, or saving throw, you can reroll.'],
+        },
+      ],
+    })
+
+    expect(note.markdown).toContain('size: "Small or Medium"')
+    expect(note.markdown).toContain('  - "size/small"')
+    expect(note.markdown).toContain('  - "size/medium"')
+    expect(note.markdown).toContain('*Small or Medium, 30 ft. | Source: PHB*')
+  })
+})
+
+describe('species mapper — complex speed', () => {
+  it('formats walk + fly speed correctly', async () => {
+    const note = await mapSpecies({
+      name: 'Aarakocra',
+      source: 'DMG',
+      size: ['M'],
+      speed: { walk: 20, fly: 50 },
+      entries: [],
+    })
+
+    expect(note.markdown).toContain('speed: "20 ft., Fly 50 ft."')
+    expect(note.markdown).toContain('*Medium, 20 ft., Fly 50 ft. | Source: DMG*')
+  })
+
+  it('formats walk + swim speed correctly', async () => {
+    const note = await mapSpecies({
+      name: 'Triton',
+      source: 'VGM',
+      size: ['M'],
+      speed: { walk: 30, swim: 30 },
+      entries: [],
+    })
+
+    expect(note.markdown).toContain('speed: "30 ft., Swim 30 ft."')
+  })
+})
+
+describe('species mapper — darkvision', () => {
+  it('includes darkvision when present', async () => {
+    const note = await mapSpecies({
+      name: 'Tiefling',
+      source: 'PHB',
+      size: ['M'],
+      speed: 30,
+      darkvision: 60,
+      entries: [
+        {
+          type: 'entries',
+          name: 'Darkvision',
+          entries: ['Thanks to your infernal heritage, you have superior vision in dark and dim conditions.'],
+        },
+      ],
+    })
+
+    expect(note.markdown).toContain('darkvision: 60')
+  })
+
+  it('omits darkvision when absent', async () => {
+    const note = await mapSpecies({
+      name: 'Human',
+      source: 'PHB',
+      size: ['M'],
+      speed: 30,
+      entries: [],
+    })
+
+    expect(note.markdown).not.toContain('darkvision')
+  })
+})
+
+describe('species mapper — table with wiki links in trait text', () => {
+  it('escapes pipe inside wiki links in table cells with backslash', async () => {
+    const note = await mapSpecies({
+      name: 'Test Species',
+      source: 'XPHB',
+      size: ['M'],
+      speed: 30,
+      entries: [
+        {
+          type: 'entries',
+          name: 'Special Trait',
+          entries: [
+            'Some intro.',
+            {
+              type: 'table',
+              colLabels: ['Type', 'Effect'],
+              rows: [
+                ['Fire', '{@condition Burning|XPHB|Burning}'],
+                ['Cold', '{@spell Ray of Frost|PHB|Ray of Frost}'],
+              ],
+            },
+          ],
+        },
+      ],
+    })
+
+    // Inside the table, pipes in wiki links must be escaped
+    expect(note.markdown).toContain('[[conditions/burning\\|Burning]]')
+    expect(note.markdown).toContain('[[spells/ray-of-frost\\|Ray of Frost]]')
+    // But outside the table (in prose) pipes should NOT be escaped
+    expect(note.markdown).toContain('Some intro.')
+  })
+})
+
+describe('species mapper — no creature_type for older editions', () => {
+  it('omits creature_type when creatureTypes is absent', async () => {
+    const note = await mapSpecies({
+      name: 'Gnome',
+      source: 'PHB',
+      size: ['S'],
+      speed: 25,
+      entries: [],
+    })
+
+    expect(note.markdown).not.toContain('creature_type')
+  })
+})
