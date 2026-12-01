@@ -52,6 +52,7 @@ export { importSpells, type SpellImportReport, type SpellVault } from './importe
 export { importMonsters, type MonsterImportReport, type MonsterVault } from './importers/monsterImporter'
 export { importItems, type ItemImportReport, type ItemVault } from './importers/itemImporter'
 export { importBackgrounds, type BackgroundImportReport, type BackgroundVault } from './importers/backgroundImporter'
+export { importSpecies, type SpeciesImportReport, type SpeciesVault } from './importers/speciesImporter'
 export { type WritableVault } from './importers/entityImporter'
 
 // Mappers & Routing
@@ -59,6 +60,7 @@ export { mapFeat } from './mappers/featMapper'
 export { mapSpell, preprocessSpellTags } from './mappers/spellMapper'
 export { mapMonster, preprocessMonsterTags } from './mappers/monsterMapper'
 export { mapBackground } from './mappers/backgroundMapper'
+export { mapSpecies } from './mappers/speciesMapper'
 export {
   mapItem,
   mapMagicItem,

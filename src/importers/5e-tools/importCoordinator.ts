@@ -4,6 +4,7 @@ import { importSpells } from './importers/spellImporter'
 import { importMonsters } from './importers/monsterImporter'
 import { importItems } from './importers/itemImporter'
 import { importBackgrounds } from './importers/backgroundImporter'
+import { importSpecies } from './importers/speciesImporter'
 import type { ImportCounts, WritableVault } from './importers/entityImporter'
 import { DEFAULT_NOTE_FOLDERS, type NoteFoldersSettings } from '../../platform'
 import type { FiveEToolsCategory, FiveEToolsRecord } from './types'
@@ -39,6 +40,7 @@ const CATEGORY_IMPORTERS: Record<FiveEToolsCategory, CategoryImporter> = {
   bestiary: importMonsters,
   items: importItems,
   backgrounds: importBackgrounds,
+  species: importSpecies,
 }
 
 export class FiveEToolsImportCoordinator {
