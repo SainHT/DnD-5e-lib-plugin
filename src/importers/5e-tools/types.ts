@@ -1,6 +1,6 @@
 import type { FiveEToolsEntityKind } from './index'
 
-export type FiveEToolsCategory = 'spells' | 'bestiary' | 'items' | 'feats' | 'backgrounds' | 'species'
+export type FiveEToolsCategory = 'spells' | 'bestiary' | 'items' | 'feats' | 'backgrounds' | 'species' | 'classes'
 
 export interface FiveEToolsRecord {
   name: string
