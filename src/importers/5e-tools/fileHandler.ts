@@ -20,6 +20,7 @@ export const IMPORT_CATEGORIES: readonly { value: FiveEToolsCategory; label: str
   { value: 'feats', label: 'Feats' },
   { value: 'backgrounds', label: 'Backgrounds' },
   { value: 'species', label: 'Species' },
+  { value: 'classes', label: 'Classes' },
 ]
 
 /**
@@ -34,6 +35,8 @@ export const JSON_KEY_TO_CATEGORY: Readonly<Record<string, FiveEToolsCategory>> 
   spell: 'spells',
   background: 'backgrounds',
   race: 'species',
+  subclass: 'classes',
+  class: 'classes',
 }
 
 /**

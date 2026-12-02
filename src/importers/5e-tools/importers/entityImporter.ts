@@ -76,7 +76,7 @@ export abstract class EntityImporter {
       }
       const note = await this.map(record)
       const folder = this.folderFor(note)
-      const path = `${folder}/${slugForNote(note.name)}.md`
+      const path = `${folder}/${note.fileName ?? `${slugForNote(note.name)}.md`}`
       if (await this.vault.exists(path)) {
         skipped += 1
         processed += 1
