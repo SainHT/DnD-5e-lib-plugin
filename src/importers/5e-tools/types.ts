@@ -22,5 +22,6 @@ export interface ImportFile {
 export interface MappedNote {
   kind: FiveEToolsEntityKind
   name: string
+  fileName?: string
   markdown: string
 }

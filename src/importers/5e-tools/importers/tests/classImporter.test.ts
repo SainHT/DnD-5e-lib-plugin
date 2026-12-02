@@ -120,11 +120,11 @@ describe('class / subclass importer', () => {
     // Base Paladin classes => skipped over (not written to classes folder).
     expect(report).toEqual({ imported: 2, skipped: 3 })
     expect([...vault.files.keys()].sort()).toEqual([
-      'Homebrew/5etools/subclasses/oath-of-conquest.md',
-      'Homebrew/5etools/subclasses/oath-of-the-noble-genies.md',
+      'Homebrew/5etools/subclasses/paladin-oath-of-conquest.md',
+      'Homebrew/5etools/subclasses/paladin-oath-of-the-noble-genies.md',
     ])
-    expect(vault.files.get('Homebrew/5etools/subclasses/oath-of-conquest.md')).toContain('subclass_title: "Sacred Oath"')
-    expect(vault.files.get('Homebrew/5etools/subclasses/oath-of-the-noble-genies.md')).toContain(
+    expect(vault.files.get('Homebrew/5etools/subclasses/paladin-oath-of-conquest.md')).toContain('subclass_title: "Sacred Oath"')
+    expect(vault.files.get('Homebrew/5etools/subclasses/paladin-oath-of-the-noble-genies.md')).toContain(
       'subclass_title: "Paladin Subclass"',
     )
   })
@@ -145,12 +145,12 @@ describe('class / subclass importer', () => {
         ],
         subclassFeature: [],
       },
-      { 'Homebrew/5etools/subclasses/warrior-of-mercy.md': 'existing' },
+      { 'Homebrew/5etools/subclasses/monk-warrior-of-mercy.md': 'existing' },
     )
 
     const report = await importClasses(vault, 'class-monk.json', DEFAULT_NOTE_FOLDERS)
     expect(report).toEqual({ imported: 0, skipped: 1 })
-    expect(vault.files.get('Homebrew/5etools/subclasses/warrior-of-mercy.md')).toBe('existing')
+    expect(vault.files.get('Homebrew/5etools/subclasses/monk-warrior-of-mercy.md')).toBe('existing')
   })
 
   it('imports subclasses through FiveEToolsImportCoordinator with auto-detected category', async () => {
@@ -192,7 +192,25 @@ describe('class / subclass importer', () => {
     const report = await new FiveEToolsImportCoordinator(vault, msg => notices.push(msg)).import('class-monk.json')
 
     expect(report).toEqual({ files: 1, records: 1, imported: 1, skipped: 0 })
-    expect(vault.files.has('Homebrew/5etools/subclasses/warrior-of-shadow.md')).toBe(true)
+    expect(vault.files.has('Homebrew/5etools/subclasses/monk-warrior-of-shadow.md')).toBe(true)
     expect(notices).toEqual(['5etools import: 1 note written, from 1 JSON file.'])
+  })
+
+  it('uses the class in subclass filenames to distinguish same-named subclasses', async () => {
+    const data = {
+      subclass: [
+        { name: 'Champion', source: 'PHB', className: 'Fighter' },
+        { name: 'Champion', source: 'HB', className: 'Wizard' },
+      ],
+    }
+    const vault = new MemoryClassVault(data)
+
+    const report = await importClasses(vault, data, DEFAULT_NOTE_FOLDERS)
+
+    expect(report).toEqual({ imported: 2, skipped: 0 })
+    expect([...vault.files.keys()].sort()).toEqual([
+      'Homebrew/5etools/subclasses/fighter-champion.md',
+      'Homebrew/5etools/subclasses/wizard-champion.md',
+    ])
   })
 })

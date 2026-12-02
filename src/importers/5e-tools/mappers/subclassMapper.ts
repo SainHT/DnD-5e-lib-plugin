@@ -9,7 +9,7 @@ import {
   resolveSubclassFeatures,
   resolveSubclassTitle,
 } from '../helpers/subclassHelpers'
-import { sourceForRecord, stringValue } from '../helpers/mapperHelpers'
+import { slugForNote, sourceForRecord, stringValue } from '../helpers/mapperHelpers'
 
 export interface SubclassMapContext {
   classes?: readonly FiveEToolsRecord[]
@@ -39,6 +39,7 @@ export async function mapSubclass(
   return {
     kind: 'subclass',
     name: record.name,
+    fileName: `${slugForNote(className)}-${slugForNote(record.name)}.md`,
     markdown: await buildSubclassMarkdown({
       name: record.name,
       shortName,
