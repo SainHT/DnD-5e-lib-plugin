@@ -62,6 +62,7 @@ export { mapSpell, preprocessSpellTags } from './mappers/spellMapper'
 export { mapMonster, preprocessMonsterTags } from './mappers/monsterMapper'
 export { mapBackground } from './mappers/backgroundMapper'
 export { mapSpecies } from './mappers/speciesMapper'
+export { mapClass, type ClassMapContext } from './mappers/classMapper'
 export { mapSubclass, type SubclassMapContext } from './mappers/subclassMapper'
 export {
   mapItem,
