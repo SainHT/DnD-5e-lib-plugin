@@ -228,6 +228,11 @@ function renderNode(value: unknown, linkConditions: boolean): string {
     return ref ? `*See Subclass Feature: **${ref.name}***` : ''
   }
 
+  if (type === 'refClassFeature' && typeof entry.classFeature === 'string') {
+    const name = entry.classFeature.split('|')[0]?.trim()
+    return name ? `*See Class Feature: **${name}***` : ''
+  }
+
   if (type === 'refOptionalfeature' && typeof entry.optionalfeature === 'string') {
     const refName = stringValue(entry.name) ?? entry.optionalfeature.split('|')[0]?.trim() ?? ''
     return refName ? `- ${cleanSubclassTags(refName, linkConditions)}` : ''
