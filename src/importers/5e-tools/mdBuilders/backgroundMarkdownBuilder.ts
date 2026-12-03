@@ -12,7 +12,7 @@
  */
 import { buildFrontmatter, buildHeading, renderEntityNote, toYaml } from './baseMarkdownBuilder'
 import { backgroundTags, type BackgroundMarkdownData } from '../helpers/backgroundHelpers'
-import { ABILITY_NAMES } from '../helpers/mapperHelpers'
+import { ABILITY_NAMES, normalizeVaultSkillList, normalizeVaultSkillName } from '../helpers/mapperHelpers'
 
 /**
  * Assembles frontmatter, prose body, and the structured `vault-background` fence.
@@ -99,7 +99,7 @@ function buildBody(data: BackgroundMarkdownData): string {
 
   // skill_proficiencies — raw pass-through
   if (data.rawSkillProficiencies != null) {
-    lines.push(renderFenceField('skill_proficiencies', data.rawSkillProficiencies))
+    lines.push(renderFenceField('skill_proficiencies', normalizeVaultSkillProficiencies(data.rawSkillProficiencies)))
   }
 
   // tool_proficiencies — raw pass-through
@@ -136,4 +136,23 @@ function buildBody(data: BackgroundMarkdownData): string {
 function renderFenceField(key: string, value: unknown): string {
   const yaml = toYaml({ [key]: value }).trimEnd()
   return yaml
+}
+
+function normalizeVaultSkillProficiencies(value: unknown): unknown {
+  if (!Array.isArray(value)) return value
+  return value.map(entry => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
+    const normalized: Record<string, unknown> = {}
+    for (const [key, skillValue] of Object.entries(entry as Record<string, unknown>)) {
+      if (key === 'choose' && skillValue && typeof skillValue === 'object' && !Array.isArray(skillValue)) {
+        const choose = skillValue as Record<string, unknown>
+        normalized[key] = Array.isArray(choose.from)
+          ? { ...choose, from: normalizeVaultSkillList(choose.from) }
+          : choose
+      } else {
+        normalized[normalizeVaultSkillName(key)] = skillValue
+      }
+    }
+    return normalized
+  })
 }

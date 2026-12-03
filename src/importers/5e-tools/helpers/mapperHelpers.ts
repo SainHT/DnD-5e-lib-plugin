@@ -23,6 +23,16 @@ export function exportHash(body: string): Promise<string> {
   return bodyHash(body)
 }
 
+export function normalizeVaultSkillName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, '_')
+}
+
+export function normalizeVaultSkillList(value: unknown): unknown {
+  return Array.isArray(value)
+    ? value.map(skill => (typeof skill === 'string' ? normalizeVaultSkillName(skill) : skill))
+    : value
+}
+
 /**
  * Resolves the canonical source label for a 5etools record.
  *

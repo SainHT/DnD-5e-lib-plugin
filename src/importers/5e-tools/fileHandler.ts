@@ -119,10 +119,18 @@ export function isJson(path: string): boolean {
 }
 
 function extractRecords(data: Record<string, unknown>, path: string): FiveEToolsRecord[] {
-  const knownKey = Object.keys(JSON_KEY_TO_CATEGORY).find(key => Array.isArray(data[key]))
-  const records = knownKey
-    ? data[knownKey]
-    : Object.values(data).find(value => Array.isArray(value))
+  let records: unknown
+  if (Array.isArray(data.class) || Array.isArray(data.subclass)) {
+    records = [
+      ...(Array.isArray(data.class) ? data.class : []),
+      ...(Array.isArray(data.subclass) ? data.subclass : []),
+    ]
+  } else {
+    const knownKey = Object.keys(JSON_KEY_TO_CATEGORY).find(key => Array.isArray(data[key]))
+    records = knownKey
+      ? data[knownKey]
+      : Object.values(data).find(value => Array.isArray(value))
+  }
 
   if (!Array.isArray(records) || !records.every(record => record && typeof record === 'object' && typeof (record as Record<string, unknown>).name === 'string')) {
     throw new Error(`The JSON file has no named 5etools records: ${path}`)
