@@ -1,5 +1,6 @@
 import type { NoteFoldersSettings } from '../../../platform'
 import { fiveEToolsFolderFor } from '../index'
+import { mapClass, type ClassMapContext } from '../mappers/classMapper'
 import { mapSubclass, type SubclassMapContext } from '../mappers/subclassMapper'
 import type { FiveEToolsRecord, MappedNote } from '../types'
 import { EntityImporter, type ImportCounts, type WritableVault } from './entityImporter'
@@ -9,41 +10,50 @@ export type ClassVault = WritableVault
 export type ClassImportReport = ImportCounts
 
 /**
- * Imports subclasses (and, in the future, base classes) from a 5etools `class-*.json` file.
+ * Imports base classes and subclasses from a 5etools `class-*.json` file.
  *
- * Base `class` records are currently skipped over while `subclass` records are
- * mapped via `mapSubclass` and written to `<homebrew>/5etools/subclasses`.
+ * `class` records are mapped via `mapClass` and written to `<homebrew>/5etools/classes`,
+ * while `subclass` records are mapped via `mapSubclass` and written to `<homebrew>/5etools/subclasses`.
  */
 export class ClassImporter extends EntityImporter {
-  protected readonly recordKeys = ['subclass']
-  protected readonly entityName = 'subclass'
-  private context: SubclassMapContext = {}
+  protected readonly recordKeys = ['class', 'subclass']
+  protected readonly entityName = 'class'
+  private classContext: ClassMapContext = {}
+  private subclassContext: SubclassMapContext = {}
 
   override async import(
     source: string | Record<string, unknown> | FiveEToolsRecord[],
     onRecord?: (done: number, total: number) => void,
   ): Promise<ImportCounts> {
     if (Array.isArray(source)) {
-      this.context = {}
+      this.classContext = {}
+      this.subclassContext = {}
       return super.import(source, onRecord)
     }
 
     const container = typeof source === 'string' ? await this.readContainer(source) : source
-    this.context = {
-      classes: asRecordArray(container.class),
+    const classes = asRecordArray(container.class)
+    const subclasses = asRecordArray(container.subclass)
+    if (!Array.isArray(container.class) && !Array.isArray(container.subclass)) {
+      const label = typeof source === 'string' ? source : 'parsed data'
+      throw new Error(`The JSON file has no class or subclass records: ${label}`)
+    }
+
+    this.classContext = {
+      classFeatures: asRecordArray(container.classFeature),
+    }
+    this.subclassContext = {
+      classes,
       subclassFeatures: asRecordArray(container.subclassFeature),
     }
 
-    // Base `class` records are skipped for now; if a file has `class` but no `subclass` array, return 0/0.
-    if (!Array.isArray(container.subclass) && Array.isArray(container.class)) {
-      return { imported: 0, skipped: 0 }
-    }
-
-    return super.import(container, onRecord)
+    return super.import([...classes, ...subclasses], onRecord)
   }
 
   protected map(record: FiveEToolsRecord): Promise<MappedNote> {
-    return mapSubclass(record, this.context)
+    return typeof record.className === 'string'
+      ? mapSubclass(record, this.subclassContext)
+      : mapClass(record, this.classContext)
   }
 
   protected folderFor(note: MappedNote): string {
