@@ -13,7 +13,12 @@ class MemoryClassVault implements ClassVault {
   }
 
   async exists(path: string): Promise<boolean> {
-    return path === 'class-paladin.json' || path === 'class-monk.json' || this.files.has(path)
+    return (
+      path === 'class-paladin.json' ||
+      path === 'class-monk.json' ||
+      path === 'class-artificer.json' ||
+      this.files.has(path)
+    )
   }
 
   async list(): Promise<{ files: string[]; folders: string[] }> {
@@ -115,10 +120,10 @@ describe('class / subclass importer', () => {
     const report = await importClasses(vault, 'class-paladin.json', DEFAULT_NOTE_FOLDERS)
 
     // Oath of Devotion (PHB) filtered by isCurrentRecord (reprintedAs).
-    // Oath of Devotion (_copy), Oath of Devotion (srd52), Oath of Conquest (_copy) => 3 skipped.
+    // Paladin (PHB) filtered by isCurrentRecord (reprintedAs).
+    // Paladin (XPHB, srd52), Oath of Devotion (_copy), Oath of Devotion (srd52), Oath of Conquest (_copy) => 4 skipped.
     // Oath of Conquest (XGE) and Oath of the Noble Genies (FRHoF) => 2 imported.
-    // Base Paladin classes => skipped over (not written to classes folder).
-    expect(report).toEqual({ imported: 2, skipped: 3 })
+    expect(report).toEqual({ imported: 2, skipped: 4 })
     expect([...vault.files.keys()].sort()).toEqual([
       'Homebrew/5etools/subclasses/paladin-oath-of-conquest.md',
       'Homebrew/5etools/subclasses/paladin-oath-of-the-noble-genies.md',
@@ -132,7 +137,7 @@ describe('class / subclass importer', () => {
   it('skips existing subclass notes on re-import', async () => {
     const vault = new MemoryClassVault(
       {
-        class: [{ name: 'Monk', source: 'XPHB', subclassTitle: 'Monk Subclass' }],
+        class: [{ name: 'Monk', source: 'XPHB', srd52: true, subclassTitle: 'Monk Subclass' }],
         subclass: [
           {
             name: 'Warrior of Mercy',
@@ -149,7 +154,7 @@ describe('class / subclass importer', () => {
     )
 
     const report = await importClasses(vault, 'class-monk.json', DEFAULT_NOTE_FOLDERS)
-    expect(report).toEqual({ imported: 0, skipped: 1 })
+    expect(report).toEqual({ imported: 0, skipped: 2 })
     expect(vault.files.get('Homebrew/5etools/subclasses/monk-warrior-of-mercy.md')).toBe('existing')
   })
 
@@ -191,9 +196,10 @@ describe('class / subclass importer', () => {
 
     const report = await new FiveEToolsImportCoordinator(vault, msg => notices.push(msg)).import('class-monk.json')
 
-    expect(report).toEqual({ files: 1, records: 1, imported: 1, skipped: 0 })
+    expect(report).toEqual({ files: 1, records: 2, imported: 2, skipped: 0 })
+    expect(vault.files.has('Homebrew/5etools/classes/monk.md')).toBe(true)
     expect(vault.files.has('Homebrew/5etools/subclasses/monk-warrior-of-shadow.md')).toBe(true)
-    expect(notices).toEqual(['5etools import: 1 note written, from 1 JSON file.'])
+    expect(notices).toEqual(['5etools import: 2 notes written, from 1 JSON file.'])
   })
 
   it('uses the class in subclass filenames to distinguish same-named subclasses', async () => {
@@ -212,5 +218,68 @@ describe('class / subclass importer', () => {
       'Homebrew/5etools/subclasses/fighter-champion.md',
       'Homebrew/5etools/subclasses/wizard-champion.md',
     ])
+  })
+
+  it('imports non-SRD classes (Artificer) and their subclasses into separate folders and skips existing class notes', async () => {
+    const data = {
+      class: [
+        { name: 'Artificer', source: 'TCE', reprintedAs: ['Artificer|EFA'], hd: { number: 1, faces: 8 }, proficiency: ['con', 'int'] },
+        {
+          name: 'Artificer',
+          source: 'EFA',
+          hd: { number: 1, faces: 8 },
+          proficiency: ['con', 'int'],
+          spellcastingAbility: 'int',
+          casterProgression: 'artificer',
+          classFeatures: ['Spellcasting|Artificer|EFA|1|EFA'],
+          subclassTitle: 'Artificer Subclass',
+        },
+      ],
+      subclass: [
+        {
+          name: 'Cartographer',
+          shortName: 'Cartographer',
+          source: 'EFA',
+          className: 'Artificer',
+          classSource: 'EFA',
+          subclassFeatures: ['Cartographer|Artificer|EFA|Cartographer|EFA|3|EFA'],
+        },
+      ],
+      classFeature: [
+        {
+          name: 'Spellcasting',
+          source: 'EFA',
+          className: 'Artificer',
+          classSource: 'EFA',
+          level: 1,
+          entries: ['Channel magical energy through objects.'],
+        },
+      ],
+      subclassFeature: [
+        {
+          name: 'Cartographer',
+          source: 'EFA',
+          className: 'Artificer',
+          classSource: 'EFA',
+          subclassShortName: 'Cartographer',
+          subclassSource: 'EFA',
+          level: 3,
+          entries: ['Chart advantageous courses through turmoil.'],
+        },
+      ],
+    }
+
+    const vault = new MemoryClassVault(data)
+    const first = await importClasses(vault, 'class-artificer.json', DEFAULT_NOTE_FOLDERS)
+
+    expect(first).toEqual({ imported: 2, skipped: 0 })
+    expect([...vault.files.keys()].sort()).toEqual([
+      'Homebrew/5etools/classes/artificer.md',
+      'Homebrew/5etools/subclasses/artificer-cartographer.md',
+    ])
+    expect(vault.files.get('Homebrew/5etools/classes/artificer.md')).toContain('```vault-class')
+
+    const second = await importClasses(vault, 'class-artificer.json', DEFAULT_NOTE_FOLDERS)
+    expect(second).toEqual({ imported: 0, skipped: 2 })
   })
 })
