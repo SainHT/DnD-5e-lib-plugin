@@ -238,4 +238,30 @@ describe('mapClass', () => {
     const features = fence.features as Array<Record<string, unknown>>
     expect(features[0]?.choices).toEqual({ type: 'fighting_style' })
   })
+
+  it('normalizes multiword skills only in vault class skill choices', async () => {
+    const note = await mapClass({
+      name: 'Skill Test',
+      source: 'PHB',
+      hd: { number: 1, faces: 8 },
+      startingProficiencies: {
+        skills: [{ choose: { from: ['sleight of hand', 'animal handling', 'arcana'], count: 1 } }],
+      },
+      multiclassing: {
+        proficienciesGained: {
+          skills: [{ choose: { from: ['sleight of hand', 'animal handling', 'stealth'], count: 1 } }],
+        },
+      },
+    })
+    const fence = extractVaultClassFence(note.markdown)
+    const data = fence.data as Record<string, unknown>
+    expect(data.skillChoices).toEqual({ count: 1, options: ['sleight_of_hand', 'animal_handling', 'arcana'] })
+    expect(data.multiclassProficiencies).toEqual({
+      skills: { count: 1, options: ['sleight_of_hand', 'animal_handling', 'stealth'] },
+    })
+    expect(note.markdown).toContain('**Skills:** Choose 1 from sleight of hand, animal handling, arcana')
+    expect(note.markdown).toContain(
+      '**Multiclassing Proficiencies Gained:** Skills (Choose 1 from sleight of hand, animal handling, stealth)',
+    )
+  })
 })

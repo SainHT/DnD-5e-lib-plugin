@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
 import { mapBackground } from '../../'
 
 describe('background mapper — 2024 edition (Acolyte / XPHB)', () => {
@@ -190,6 +191,27 @@ describe('background mapper — older edition (Acolyte / PHB)', () => {
 
 
 describe('background mapper — edge cases', () => {
+  it('normalizes multiword skills only in the vault skill data', async () => {
+    const note = await mapBackground({
+      name: 'Skill Test',
+      source: 'PHB',
+      skillProficiencies: [
+        { 'Sleight of Hand': true, 'Animal Handling': true },
+        { choose: { from: ['sleight of hand', 'animal handling', 'stealth'], count: 2 } },
+      ],
+      entries: [],
+    })
+    const frontmatter = note.markdown.match(/^---\n([\s\S]*?)\n---/)?.[1]
+    const fence = note.markdown.match(/```vault-background\n([\s\S]*?)\n```/)?.[1]
+    expect(frontmatter).toBeDefined()
+    expect(fence).toBeDefined()
+    expect(parse(frontmatter!).skill_proficiencies).toEqual(['animal handling', 'sleight of hand'])
+    expect(parse(fence!).skill_proficiencies).toEqual([
+      { sleight_of_hand: true, animal_handling: true },
+      { choose: { from: ['sleight_of_hand', 'animal_handling', 'stealth'], count: 2 } },
+    ])
+  })
+
   it('falls back to unknown source when source is absent', async () => {
     const note = await mapBackground({ name: 'Mystery Background', entries: [] })
     expect(note.markdown).toContain('source: "unknown"')

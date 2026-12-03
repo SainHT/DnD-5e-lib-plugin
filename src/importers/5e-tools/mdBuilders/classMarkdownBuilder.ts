@@ -6,6 +6,7 @@
  */
 import { buildFrontmatter, editionOf, renderEntityNote, toYaml } from './baseMarkdownBuilder'
 import { classTags, type ClassMarkdownData } from '../helpers/classHelpers'
+import { normalizeVaultSkillList } from '../helpers/mapperHelpers'
 
 /**
  * Assembles frontmatter, prose body, and the structured `vault-class` fence.
@@ -91,7 +92,7 @@ function buildBody(data: ClassMarkdownData): string {
   if (data.spellcastingAbility) {
     fencePayload.spellcasting_ability = data.spellcastingAbility.toLowerCase()
   }
-  fencePayload.data = data.data
+  fencePayload.data = normalizeVaultClassSkills(data.data)
   fencePayload.features = data.features.map(feature => ({
     name: feature.name,
     level: feature.level,
@@ -104,4 +105,28 @@ function buildBody(data: ClassMarkdownData): string {
   lines.push('```')
 
   return lines.join('\n')
+}
+
+function normalizeVaultClassSkills(data: Record<string, unknown>): Record<string, unknown> {
+  const normalized = { ...data }
+  if (isRecord(normalized.skillChoices)) {
+    normalized.skillChoices = {
+      ...normalized.skillChoices,
+      options: normalizeVaultSkillList(normalized.skillChoices.options),
+    }
+  }
+  if (isRecord(normalized.multiclassProficiencies) && isRecord(normalized.multiclassProficiencies.skills)) {
+    normalized.multiclassProficiencies = {
+      ...normalized.multiclassProficiencies,
+      skills: {
+        ...normalized.multiclassProficiencies.skills,
+        options: normalizeVaultSkillList(normalized.multiclassProficiencies.skills.options),
+      },
+    }
+  }
+  return normalized
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
