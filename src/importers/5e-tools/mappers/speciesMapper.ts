@@ -11,6 +11,7 @@ import {
   creatureTypeFromRecord,
   darkvisionFromRecord,
   sizeLabel,
+  speciesSpellcastingFromRecord,
   speedLabel,
   traitsFromEntries,
 } from '../helpers/speciesHelpers'
@@ -30,6 +31,8 @@ export async function mapSpecies(record: FiveEToolsRecord): Promise<MappedNote> 
 
   // `ability` is not read, older-edition field is ignored.
 
+  const traits = traitsFromEntries(record.entries)
+
   return {
     kind: 'species',
     name: record.name,
@@ -41,7 +44,8 @@ export async function mapSpecies(record: FiveEToolsRecord): Promise<MappedNote> 
       speed: speedLabel(record.speed),
       creatureType: creatureTypeFromRecord(record.creatureTypes),
       darkvision: darkvisionFromRecord(record.darkvision),
-      traits: traitsFromEntries(record.entries),
+      traits,
+      speciesSpellcasting: speciesSpellcastingFromRecord(record, traits),
     }),
   }
 }

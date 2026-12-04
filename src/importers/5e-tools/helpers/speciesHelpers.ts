@@ -22,6 +22,12 @@ export interface SpeciesTrait {
   level?: number
 }
 
+/** Spellcasting ability metadata for a species that grants spells. */
+export interface SpeciesSpellcastingData {
+  trait: string
+  ability: string | { choose: string[] }
+}
+
 /** All normalized data needed to build a species Markdown note. */
 export interface SpeciesMarkdownData {
   name: string
@@ -31,6 +37,7 @@ export interface SpeciesMarkdownData {
   creatureType: string | null
   darkvision: number | null
   traits: SpeciesTrait[]
+  speciesSpellcasting?: SpeciesSpellcastingData | null
 }
 
 const SIZE_LABELS: Readonly<Record<string, string>> = {
@@ -205,4 +212,73 @@ export function traitsFromEntries(entries: unknown): SpeciesTrait[] {
   }
 
   return traits
+}
+
+const SPELL_TAG_PATTERN = /\{@spell\s+[^}]+\}/i
+
+function containsSpellTag(value: unknown): boolean {
+  if (typeof value === 'string') return SPELL_TAG_PATTERN.test(value)
+  if (Array.isArray(value)) return value.some(containsSpellTag)
+  if (value && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some(containsSpellTag)
+  }
+  return false
+}
+
+function findSpellTraitName(entries: unknown): string | null {
+  if (!Array.isArray(entries)) return null
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    const e = entry as Record<string, unknown>
+    const name = stringValue(e.name)
+    if (name && containsSpellTag(e.entries ?? e.entry ?? e)) {
+      return preprocessSpeciesTags(name)
+    }
+  }
+  return null
+}
+
+/**
+ * Extracts `speciesSpellcasting` metadata when spells appear in the species text
+ * or `additionalSpells` field.
+ *
+ * @param record Raw 5e-tools race record.
+ * @param traits Parsed species traits.
+ * @returns `speciesSpellcasting` block or null when the species grants no spells.
+ */
+export function speciesSpellcastingFromRecord(
+  record: Record<string, unknown>,
+  traits: SpeciesTrait[],
+): SpeciesSpellcastingData | null {
+  const hasSpellInText = containsSpellTag(record.entries)
+  const additionalSpells = Array.isArray(record.additionalSpells) ? record.additionalSpells : []
+  if (!hasSpellInText && additionalSpells.length === 0) return null
+
+  const trait =
+    findSpellTraitName(record.entries) ??
+    traits.find(t => /\[\[spells\//i.test(t.text))?.name ??
+    stringValue(record.name) ??
+    'Species'
+
+  let ability: string | { choose: string[] } = { choose: ['int', 'wis', 'cha'] }
+  for (const block of additionalSpells) {
+    if (!block || typeof block !== 'object') continue
+    const rawAbility = (block as Record<string, unknown>).ability
+    if (typeof rawAbility === 'string' && rawAbility.trim()) {
+      ability = rawAbility.trim().toLowerCase()
+      break
+    }
+    if (rawAbility && typeof rawAbility === 'object') {
+      const choose = (rawAbility as Record<string, unknown>).choose
+      if (Array.isArray(choose)) {
+        const options = choose.filter((opt): opt is string => typeof opt === 'string' && opt.trim() !== '')
+        if (options.length > 0) {
+          ability = { choose: options.map(opt => opt.trim().toLowerCase()) }
+          break
+        }
+      }
+    }
+  }
+
+  return { trait, ability }
 }

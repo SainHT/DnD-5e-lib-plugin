@@ -260,5 +260,32 @@ describe('species mapper — no creature_type for older editions', () => {
     })
 
     expect(note.markdown).not.toContain('creature_type')
+    expect(note.markdown).not.toContain('speciesSpellcasting:')
+  })
+})
+
+describe('species mapper — speciesSpellcasting', () => {
+  it('emits speciesSpellcasting ability choice when spells are present in trait text', async () => {
+    const note = await mapSpecies({
+      name: 'Tiefling',
+      source: 'XPHB',
+      size: ['M'],
+      speed: 30,
+      entries: [
+        {
+          type: 'entries',
+          name: 'Fiendish Legacy',
+          entries: ['You know the {@spell Thaumaturgy|XPHB} cantrip.'],
+        },
+      ],
+    })
+
+    expect(note.markdown).toContain('speciesSpellcasting:')
+    expect(note.markdown).toContain('  trait: "Fiendish Legacy"')
+    expect(note.markdown).toContain('  ability:')
+    expect(note.markdown).toContain('    choose:')
+    expect(note.markdown).toContain('      - "int"')
+    expect(note.markdown).toContain('      - "wis"')
+    expect(note.markdown).toContain('      - "cha"')
   })
 })
