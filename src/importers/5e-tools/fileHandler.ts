@@ -32,6 +32,7 @@ export const JSON_KEY_TO_CATEGORY: Readonly<Record<string, FiveEToolsCategory>> 
   feat: 'feats',
   item: 'items',
   baseitem: 'items',
+  magicvariant: 'items',
   spell: 'spells',
   background: 'backgrounds',
   race: 'species',

@@ -44,6 +44,7 @@ describe('5etools file handling', () => {
     const adapter = new FixtureAdapter(
       {
         'data/items.json': '{"item":[{"name":"Torch"}]}',
+        'data/magicvariants.json': '{"magicvariant":[{"name":"+1 Weapon"}]}',
         'data/unknown.json': '{"fluff":[{"name":"Torch"}]}',
       },
       ['data'],
@@ -54,6 +55,13 @@ describe('5etools file handling', () => {
       category: 'items',
       data: { item: [{ name: 'Torch' }] },
       records: [{ name: 'Torch' }],
+    })
+
+    await expect(readImportFile(adapter, 'data/magicvariants.json')).resolves.toEqual({
+      path: 'data/magicvariants.json',
+      category: 'items',
+      data: { magicvariant: [{ name: '+1 Weapon' }] },
+      records: [{ name: '+1 Weapon' }],
     })
 
     await expect(readImportFile(adapter, 'data/items.json', 'items')).resolves.toEqual({
