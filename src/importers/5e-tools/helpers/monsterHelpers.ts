@@ -7,7 +7,7 @@
 import {
   abilityName,
   exportHash,
-  replaceFiveEToolsLinks,
+  preprocessTags as sharedPreprocessTags,
   slug,
   sourceForRecord,
   titleCase,
@@ -234,29 +234,7 @@ export function gearText(value: unknown): string {
 
 /** Converts 5etools inline tags into clean Markdown or plain text. */
 export function preprocessMonsterTags(value: string): string {
-  return replaceFiveEToolsLinks(value)
-    .replace(/\{@atkr\s+(m,r|r,m)\}/gi, '*Melee Attack Roll or Ranged Attack Roll:*')
-    .replace(/\{@atkr\s+m\}/gi, '*Melee Attack Roll:*')
-    .replace(/\{@atkr\s+r\}/gi, '*Ranged Attack Roll:*')
-    .replace(/\{@atk\s+(mw,rw|rw,mw|ms,rs|rs,ms)\}/gi, '*Melee Attack Roll or Ranged Attack Roll:*')
-    .replace(/\{@atk\s+(mw|ms)\}/gi, '*Melee Attack Roll:*')
-    .replace(/\{@atk\s+(rw|rs)\}/gi, '*Ranged Attack Roll:*')
-    .replace(/\{@recharge(?:\s+([^}]+))?\}/gi, (_match, value?: string) => `(Recharge ${value?.trim() || '6'})`)
-    .replace(/\{@hit\s+([+-]?\d+)\}/gi, (_match, number: string) => `${number.startsWith('+') || number.startsWith('-') ? '' : '+'}${number}`)
-    .replace(/\{@h\}/gi, '*Hit:* ')
-    .replace(/\{@damage\s+([^}]+)\}/gi, '$1')
-    .replace(/\{@dice\s+([^}]+)\}/gi, '$1')
-    .replace(/\{@actSave\s+([^}]+)\}/gi, (_match, ability: string) => `*${abilityName(ability)} Saving Throw:*`)
-    .replace(/\{@dc\s+([+-]?\d+)\}/gi, 'DC $1')
-    .replace(/\{@actSaveFail\}/gi, '*Failure:*')
-    .replace(/\{@actSaveSuccessOrFail\}/gi, '')
-    .replace(/\{@actSaveSuccess\}/gi, '*Success:*')
-    .replace(/\{@b\s+([^}]+)\}/gi, '**$1**')
-    .replace(/\{@i\s+([^}]+)\}/gi, '*$1*')
-    .replace(/\{@(?:class|skill)\s+([^|}]+)(?:\|[^}]+)?\}/gi, '$1')
-    .replace(/\s+/g, ' ')
-    .replace(/:\s+\./g, ':.')
-    .trim()
+  return sharedPreprocessTags(value, { monster: true, normalizeWhitespace: 'collapse' })
 }
 
 /** Alias for hidden-test callers that use the generic tag-preprocessing name. */

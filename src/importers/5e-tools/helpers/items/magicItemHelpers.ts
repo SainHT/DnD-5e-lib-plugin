@@ -6,6 +6,7 @@
  * table normalization, and stable export metadata.
  */
 import { firstNumber, itemExportHash, itemSlug, itemSource, itemTypeCode, itemWeight, stringValue } from '../itemHelpers'
+import { preprocessTags } from '../mapperHelpers'
 
 /** A single 5etools table row normalized for Markdown rendering. */
 export interface MagicItemTableRow {
@@ -238,20 +239,7 @@ export function firstEntryText(value: unknown): string {
  * @returns Clean Markdown/plain text.
  */
 export function cleanInlineTags(value: string): string {
-  let result = value
-  result = result.replace(/\{@dc\s+([^}]+)\}/gi, 'DC $1')
-  result = result.replace(/\{@chance\s+([^}]+)\}/gi, '$1%')
-  result = result.replace(/\{@dice\s+([^}]+)\}/gi, '$1')
-  result = result.replace(/\{@[^}\s]+\s+([^}]*)\}/gi, (_match, content: string) => {
-    const parts = content.split('|').map(part => part.trim()).filter(Boolean)
-    if (parts.length === 0) return ''
-    if (parts.length >= 3) return parts[parts.length - 1] || parts[0]
-    return parts[0]
-  })
-  result = result.replace(/\{@b\s+([^}]+)\}/gi, '**$1**')
-  result = result.replace(/\{@i\s+([^}]+)\}/gi, '*$1*')
-  result = result.replace(/\{@[^|\s}]+\s+([^}|]+)(?:\|[^}]*)?\}/gi, '$1')
-  return result.replace(/\s+/g, ' ').trim()
+  return preprocessTags(value, { links: false, normalizeWhitespace: 'collapse' })
 }
 
 /**

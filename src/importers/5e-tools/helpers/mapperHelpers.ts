@@ -172,6 +172,220 @@ export function replaceFiveEToolsLinks(value: string): string {
   )
 }
 
+export interface PreprocessTagsOptions {
+  /** Convert supported reference tags (`@spell`, `@condition`, etc.) into Obsidian wikilinks. Default `true`. */
+  links?: boolean
+  /** When `links` is `false`, still convert `@condition` tags into `[[Condition]]` wikilinks. */
+  linkConditions?: boolean
+  /** Escape `|` inside `[[target|label]]` wikilinks for Markdown table cells. */
+  inTable?: boolean
+  /** Prefix `@dc` tags with `DC `. Default `true`. */
+  dcPrefix?: boolean
+  /** Title-case non-linked `@skill`, `@action`, `@sense`, `@class`, `@race`, `@background` tags. */
+  titleCaseTags?: boolean
+  /** Enable monster-specific tags (`@atk`, `@atkr`, `@recharge`, `@hit`, `@h`, `@actSave*`). */
+  monster?: boolean
+  /** Whitespace normalization mode (`'collapse'` collapses all whitespace; `'spaces'` collapses horizontal spaces). */
+  normalizeWhitespace?: 'collapse' | 'spaces' | false
+}
+
+/**
+ * Converts 5etools inline tags into readable Markdown or plain text.
+ *
+ * @param value Raw 5etools prose.
+ * @param options Formatting options for links, tables, monster tags, and whitespace.
+ * @returns Cleaned Markdown prose.
+ */
+export function preprocessTags(value: string, options: PreprocessTagsOptions = {}): string {
+  const {
+    links = true,
+    linkConditions = false,
+    inTable = false,
+    dcPrefix = true,
+    titleCaseTags = false,
+    monster = false,
+    normalizeWhitespace = false,
+  } = options
+
+  let result = links ? replaceFiveEToolsLinks(value) : value
+
+  if (monster) {
+    result = result
+      .replace(/\{@atkr\s+(m,r|r,m)\}/gi, '*Melee Attack Roll or Ranged Attack Roll:*')
+      .replace(/\{@atkr\s+m\}/gi, '*Melee Attack Roll:*')
+      .replace(/\{@atkr\s+r\}/gi, '*Ranged Attack Roll:*')
+      .replace(/\{@atk\s+(mw,rw|rw,mw|ms,rs|rs,ms)\}/gi, '*Melee Attack Roll or Ranged Attack Roll:*')
+      .replace(/\{@atk\s+(mw|ms)\}/gi, '*Melee Attack Roll:*')
+      .replace(/\{@atk\s+(rw|rs)\}/gi, '*Ranged Attack Roll:*')
+      .replace(/\{@recharge(?:\s+([^}]+))?\}/gi, (_m, val?: string) => `(Recharge ${val?.trim() || '6'})`)
+      .replace(/\{@hit\s+([+-]?\d+)\}/gi, (_m, num: string) => `${num.startsWith('+') || num.startsWith('-') ? '' : '+'}${num}`)
+      .replace(/\{@h\}/gi, '*Hit:* ')
+      .replace(/\{@actSave\s+([^}]+)\}/gi, (_m, ability: string) => `*${abilityName(ability)} Saving Throw:*`)
+      .replace(/\{@actSaveFail\}/gi, '*Failure:*')
+      .replace(/\{@actSaveSuccessOrFail\}/gi, '')
+      .replace(/\{@actSaveSuccess\}/gi, '*Success:*')
+  }
+
+  if (!links && linkConditions) {
+    result = result.replace(/\{@condition\s+([^}]+)\}/gi, (_m, body: string) => {
+      const segments = body.split('|')
+      const base = segments[0]?.trim() ?? ''
+      const label = segments[2]?.trim() || base
+      return label === base ? `[[${base}]]` : `[[${base}|${label}]]`
+    })
+  }
+
+  result = result
+    .replace(/\{@scaledamage\s+([^|}]+)\|[^|}]+\|([^}]+)\}/gi, '$2')
+    .replace(/\{@damage\s+([^}]+)\}/gi, '$1')
+    .replace(/\{@dice\s+([^}]+)\}/gi, (_m, dice: string) => dice.trim())
+    .replace(/\{@chance\s+([^}]+)\}/gi, '$1%')
+    .replace(/\{@dc\s+([^}]+)\}/gi, (_m, dc: string) => (dcPrefix ? `DC ${dc.trim()}` : dc.trim()))
+    .replace(/\{@hit\s+([^}]+)\}/gi, '$1')
+    .replace(/\{@(?:b|bold)\s+([^}]+)\}/gi, '**$1**')
+    .replace(/\{@(?:i|italic)\s+([^}]+)\}/gi, '*$1*')
+    .replace(/\{@itemProperty\s+([^|}]+)(?:\|[^|}]*)?(?:\|([^}]+))?\}/gi, (_m, code: string, display?: string) =>
+      display?.trim() || code.trim(),
+    )
+    .replace(/\{@quickref\s+([^}]+)\}/gi, (_m, body: string) => {
+      const segments = body.split('|')
+      return segments[4]?.trim() || segments[0]?.trim() || ''
+    })
+    .replace(/\{@(?:filter|book|5etools|link)\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m, text: string) => text.trim())
+    .replace(/\{@(?:skill|action|sense|class|race|background)\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m, name: string) =>
+      titleCaseTags ? titleCase(name.trim()) : name.trim(),
+    )
+    .replace(/\{@([^|\s}]+)\s+([^}]+)\}/gi, (_m, _tag: string, body: string) => {
+      const segments = body.split('|')
+      const base = segments[0]?.trim() ?? ''
+      const display = segments[2]?.trim()
+      return display || base
+    })
+
+  if (inTable) {
+    result = result.replace(/\[\[([^\]|]+)\|([^\]]*)\]\]/g, '[[$1\\|$2]]')
+  }
+
+  if (normalizeWhitespace === 'collapse') {
+    result = result.replace(/\s+/g, ' ').trim()
+  } else if (normalizeWhitespace === 'spaces') {
+    result = result.replace(/[ \t]+/g, ' ').trim()
+  }
+
+  if (monster) {
+    result = result.replace(/:\s+\./g, ':.')
+  }
+
+  return result
+}
+
+/**
+ * Renders a 5etools entry tree (strings, lists, tables, sections) into Markdown prose.
+ *
+ * @param entry Raw 5etools entry node.
+ * @param depth Heading depth for nested `entries`/`section` nodes.
+ * @param options Tag preprocessing options.
+ * @returns Rendered Markdown string.
+ */
+export function renderEntry(entry: unknown, depth = 3, options: PreprocessTagsOptions = {}): string {
+  if (typeof entry === 'string') {
+    return preprocessTags(entry, options)
+  }
+  if (!entry || typeof entry !== 'object') return ''
+  const e = entry as Record<string, unknown>
+
+  if (e.type === 'list') {
+    const items = Array.isArray(e.items) ? e.items : []
+    if (e.style === 'list-hang-notitle') {
+      return items
+        .map(item => {
+          if (!item || typeof item !== 'object') return renderEntry(item, depth, options)
+          const it = item as Record<string, unknown>
+          if (it.type === 'item' && it.name) {
+            const nameStr = preprocessTags(String(it.name), options)
+            const entryStr = preprocessTags(stringValue(it.entry ?? it.entries) ?? '', options)
+            return `- **${nameStr}** ${entryStr}`
+          }
+          return renderEntry(item, depth, options)
+        })
+        .filter(Boolean)
+        .join('\n')
+    }
+    return items
+      .map(item => `- ${renderEntry(item, depth, options)}`)
+      .filter(s => s.trim() !== '-')
+      .join('\n')
+  }
+
+  if (e.type === 'entries' || e.type === 'section') {
+    const name = stringValue(e.name)
+    const entries = Array.isArray(e.entries) ? e.entries : []
+    const prefix = name ? `${'#'.repeat(depth)} ${preprocessTags(name, options)}\n\n` : ''
+    return prefix + entries.map(child => renderEntry(child, depth + 1, options)).filter(Boolean).join('\n\n')
+  }
+
+  if (e.type === 'table') {
+    return renderTable(e, options)
+  }
+
+  if (e.type === 'item') {
+    const name = stringValue(e.name)
+    const entryText = stringValue(e.entry)
+    if (name && entryText) {
+      return `- **${preprocessTags(name, options)}** ${preprocessTags(entryText, options)}`
+    }
+    if (entryText) return preprocessTags(entryText, options)
+    if (name) return preprocessTags(name, options)
+    return ''
+  }
+
+  if (typeof e.entry === 'string') return preprocessTags(e.entry, options)
+  if (Array.isArray(e.entries)) {
+    return e.entries.map((child: unknown) => renderEntry(child, depth, options)).filter(Boolean).join('\n\n')
+  }
+
+  return ''
+}
+
+/**
+ * Renders a 5etools table entry as a Markdown table.
+ *
+ * @param e Raw 5etools table node.
+ * @param options Tag preprocessing options.
+ * @returns Rendered Markdown table.
+ */
+export function renderTable(e: Record<string, unknown>, options: PreprocessTagsOptions = {}): string {
+  const caption = stringValue(e.caption)
+  const colLabels = Array.isArray(e.colLabels) ? e.colLabels.map(String) : []
+  const rows = Array.isArray(e.rows) ? e.rows : []
+
+  const lines: string[] = []
+  if (caption) lines.push(`**${preprocessTags(caption, options)}**\n`)
+  if (colLabels.length) {
+    lines.push(`| ${colLabels.join(' | ')} |`)
+    lines.push(`| ${colLabels.map(() => '---').join(' | ')} |`)
+  }
+  for (const row of rows) {
+    const cells = Array.isArray(row)
+      ? row.map(cell => {
+          if (typeof cell === 'string') return preprocessTags(cell, { ...options, inTable: true })
+          if (typeof cell === 'number') return String(cell)
+          if (cell && typeof cell === 'object') {
+            const c = cell as Record<string, unknown>
+            if (typeof c.roll === 'object' && c.roll) {
+              const r = c.roll as Record<string, unknown>
+              return r.min !== undefined && r.max !== undefined ? `${r.min}-${r.max}` : String(c.roll)
+            }
+            return String(cell)
+          }
+          return ''
+        })
+      : []
+    if (cells.length) lines.push(`| ${cells.join(' | ')} |`)
+  }
+  return lines.join('\n')
+}
+
 /**
  * Formats a full ability name from a 5etools abbreviation.
  *

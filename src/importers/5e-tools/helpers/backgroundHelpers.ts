@@ -6,7 +6,8 @@
  */
 import {
   ABILITY_NAMES,
-  replaceFiveEToolsLinks,
+  preprocessTags,
+  renderEntry as sharedRenderEntry,
   slug,
   stringValue,
   titleCase,
@@ -169,39 +170,7 @@ export function fixedSkillsFromRecord(value: unknown): string[] {
  * @returns Markdown-safe human-readable prose.
  */
 export function preprocessBackgroundTags(value: string): string {
-  // Apply shared link tags first (spell/condition/creature/feat/variantrule/item → wikilinks)
-  const linked = replaceFiveEToolsLinks(value)
-  return linked
-    .replace(/\{@feat\s+([^|}]+)(?:\|[^|}]*)?(?:\s+\(([^)]+)\))?\}/gi, (_m: string, name: string, sub?: string) =>
-      sub ? `${titleCase(name.trim())} (${sub.trim()})` : titleCase(name.trim()),
-    )
-    .replace(/\{@skill\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@item\s+([^|}]+)(?:\|[^|}]*)?(?:\|([^}]+))?\}/gi, (_m: string, name: string, display?: string) =>
-      display ? display.trim() : titleCase(name.trim()),
-    )
-    .replace(/\{@dice\s+([^}]+)\}/gi, (_m: string, dice: string) => dice.trim())
-    .replace(/\{@damage\s+([^}]+)\}/gi, '$1')
-    .replace(/\{@(?:b|bold)\s+([^}]+)\}/gi, '**$1**')
-    .replace(/\{@(?:i|italic)\s+([^}]+)\}/gi, '*$1*')
-    .replace(/\{@filter\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, text: string) => text.trim())
-    .replace(/\{@spell\s+([^|}]+)(?:\|[^|}]*)?(?:\|([^}]+))?\}/gi, (_m: string, name: string, display?: string) =>
-      display ? display.trim() : titleCase(name.trim()),
-    )
-    .replace(/\{@condition\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@action\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@sense\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@creature\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@variantrule\s+([^|}]+)(?:\|[^|}]*)?(?:\|([^}]+))?\}/gi, (_m: string, name: string, display?: string) =>
-      display ? display.trim() : titleCase(name.trim()),
-    )
-    .replace(/\{@class\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@race\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@background\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@\w+\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, text: string) => text.trim())
-}
-
-function preprocessBackgroundTableCell(value: string): string {
-  return preprocessBackgroundTags(value).replace(/\[\[([^\]|]+)\|([^\]]*)\]\]/g, '[[$1\\|$2]]')
+  return preprocessTags(value, { titleCaseTags: true })
 }
 
 /**
@@ -212,97 +181,7 @@ function preprocessBackgroundTableCell(value: string): string {
  * @returns Plain Markdown string.
  */
 export function renderEntry(entry: unknown, depth = 3): string {
-  if (typeof entry === 'string') {
-    return preprocessBackgroundTags(entry)
-  }
-  if (!entry || typeof entry !== 'object') return ''
-  const e = entry as Record<string, unknown>
-
-  if (e.type === 'list') {
-    const items = Array.isArray(e.items) ? e.items : []
-    if (e.style === 'list-hang-notitle') {
-      return items
-        .map(item => {
-          if (!item || typeof item !== 'object') return renderEntry(item, depth)
-          const it = item as Record<string, unknown>
-          if (it.type === 'item' && it.name) {
-            const nameStr = preprocessBackgroundTags(String(it.name))
-            const entryStr = preprocessBackgroundTags(stringValue(it.entry ?? it.entries) ?? '')
-            return `- **${nameStr}** ${entryStr}`
-          }
-          return renderEntry(item, depth)
-        })
-        .filter(Boolean)
-        .join('\n')
-    }
-    return items
-      .map(item => `- ${renderEntry(item, depth)}`)
-      .filter(s => s.trim() !== '-')
-      .join('\n')
-  }
-
-  if (e.type === 'entries' || e.type === 'section') {
-    const name = stringValue(e.name)
-    const entries = Array.isArray(e.entries) ? e.entries : []
-    const prefix = name ? `${'#'.repeat(depth)} ${preprocessBackgroundTags(name)}\n\n` : ''
-    return prefix + entries.map(child => renderEntry(child, depth + 1)).filter(Boolean).join('\n\n')
-  }
-
-  if (e.type === 'table') {
-    return renderTable(e)
-  }
-
-  if (e.type === 'item') {
-    const name = stringValue(e.name)
-    const entryText = stringValue(e.entry)
-    if (name && entryText) return `- **${preprocessBackgroundTags(name)}** ${preprocessBackgroundTags(entryText)}`
-    if (entryText) return preprocessBackgroundTags(entryText)
-    if (name) return preprocessBackgroundTags(name)
-    return ''
-  }
-
-  // Fallback: render `entry` or `entries` children
-  if (typeof e.entry === 'string') return preprocessBackgroundTags(e.entry)
-  if (Array.isArray(e.entries)) {
-    return e.entries.map((child: unknown) => renderEntry(child, depth)).filter(Boolean).join('\n\n')
-  }
-
-  return ''
-}
-
-/**
- * Renders a 5e-tools table as a Markdown table.
- */
-function renderTable(e: Record<string, unknown>): string {
-  const caption = stringValue(e.caption)
-  const colLabels = Array.isArray(e.colLabels) ? e.colLabels.map(String) : []
-  const rows = Array.isArray(e.rows) ? e.rows : []
-
-  const lines: string[] = []
-  if (caption) lines.push(`**${preprocessBackgroundTags(caption)}**\n`)
-  if (colLabels.length) {
-    lines.push(`| ${colLabels.join(' | ')} |`)
-    lines.push(`| ${colLabels.map(() => '---').join(' | ')} |`)
-  }
-  for (const row of rows) {
-    const cells = Array.isArray(row)
-      ? row.map(cell => {
-          if (typeof cell === 'string') return preprocessBackgroundTableCell(cell)
-          if (typeof cell === 'number') return String(cell)
-          if (cell && typeof cell === 'object') {
-            const c = cell as Record<string, unknown>
-            if (typeof c.roll === 'object' && c.roll) {
-              const r = c.roll as Record<string, unknown>
-              return r.min !== undefined && r.max !== undefined ? `${r.min}-${r.max}` : String(c.roll)
-            }
-            return String(cell)
-          }
-          return ''
-        })
-      : []
-    if (cells.length) lines.push(`| ${cells.join(' | ')} |`)
-  }
-  return lines.join('\n')
+  return sharedRenderEntry(entry, depth, { titleCaseTags: true })
 }
 
 /**

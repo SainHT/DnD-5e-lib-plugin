@@ -5,7 +5,8 @@
  * by the Markdown builder and are intentionally straightforward to test.
  */
 import {
-  replaceFiveEToolsLinks,
+  preprocessTags,
+  renderEntry,
   slug,
   stringValue,
   titleCase,
@@ -140,40 +141,7 @@ export function speciesTags(sizeCodes: string[], source: string): string[] {
  * @returns Markdown-safe human-readable prose.
  */
 export function preprocessSpeciesTags(value: string, inTable = false): string {
-  const linked = replaceFiveEToolsLinks(value)
-  const processed = linked
-    .replace(/\{@feat\s+([^|}]+)(?:\|[^|}]*)?(?:\s+\(([^)]+)\))?\}/gi, (_m: string, name: string, sub?: string) =>
-      sub ? `${titleCase(name.trim())} (${sub.trim()})` : titleCase(name.trim()),
-    )
-    .replace(/\{@skill\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@item\s+([^|}]+)(?:\|[^|}]*)?(?:\|([^}]+))?\}/gi, (_m: string, name: string, display?: string) =>
-      display ? display.trim() : titleCase(name.trim()),
-    )
-    .replace(/\{@dice\s+([^}]+)\}/gi, (_m: string, dice: string) => dice.trim())
-    .replace(/\{@damage\s+([^}]+)\}/gi, '$1')
-    .replace(/\{@dc\s+([^}]+)\}/gi, 'DC $1')
-    .replace(/\{@(?:b|bold)\s+([^}]+)\}/gi, '**$1**')
-    .replace(/\{@(?:i|italic)\s+([^}]+)\}/gi, '*$1*')
-    .replace(/\{@filter\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, text: string) => text.trim())
-    .replace(/\{@spell\s+([^|}]+)(?:\|[^|}]*)?(?:\|([^}]+))?\}/gi, (_m: string, name: string, display?: string) =>
-      display ? display.trim() : titleCase(name.trim()),
-    )
-    .replace(/\{@condition\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@action\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@sense\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@creature\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@variantrule\s+([^|}]+)(?:\|[^|}]*)?(?:\|([^}]+))?\}/gi, (_m: string, name: string, display?: string) =>
-      display ? display.trim() : titleCase(name.trim()),
-    )
-    .replace(/\{@class\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@race\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@background\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, name: string) => titleCase(name.trim()))
-    .replace(/\{@\w+\s+([^|}]+)(?:\|[^}]*)?\}/gi, (_m: string, text: string) => text.trim())
-
-  if (inTable) {
-    return processed.replace(/\[\[([^\]|]+)\|([^\]]*)\]\]/g, '[[$1\\|$2]]')
-  }
-  return processed
+  return preprocessTags(value, { titleCaseTags: true, inTable })
 }
 
 /**
@@ -184,96 +152,7 @@ export function preprocessSpeciesTags(value: string, inTable = false): string {
  * @returns Plain Markdown string.
  */
 export function renderSpeciesEntry(entry: unknown, depth = 3): string {
-  if (typeof entry === 'string') {
-    return preprocessSpeciesTags(entry)
-  }
-  if (!entry || typeof entry !== 'object') return ''
-  const e = entry as Record<string, unknown>
-
-  if (e.type === 'list') {
-    const items = Array.isArray(e.items) ? e.items : []
-    if (e.style === 'list-hang-notitle') {
-      return items
-        .map(item => {
-          if (!item || typeof item !== 'object') return renderSpeciesEntry(item, depth)
-          const it = item as Record<string, unknown>
-          if (it.type === 'item' && it.name) {
-            const nameStr = preprocessSpeciesTags(String(it.name))
-            const entryStr = preprocessSpeciesTags(stringValue(it.entry ?? it.entries) ?? '')
-            return `- **${nameStr}** ${entryStr}`
-          }
-          return renderSpeciesEntry(item, depth)
-        })
-        .filter(Boolean)
-        .join('\n')
-    }
-    return items
-      .map(item => `- ${renderSpeciesEntry(item, depth)}`)
-      .filter(s => s.trim() !== '-')
-      .join('\n')
-  }
-
-  if (e.type === 'entries' || e.type === 'section') {
-    const name = stringValue(e.name)
-    const entries = Array.isArray(e.entries) ? e.entries : []
-    const prefix = name ? `${'#'.repeat(depth)} ${preprocessSpeciesTags(name)}\n\n` : ''
-    return prefix + entries.map((child: unknown) => renderSpeciesEntry(child, depth + 1)).filter(Boolean).join('\n\n')
-  }
-
-  if (e.type === 'table') {
-    return renderSpeciesTable(e)
-  }
-
-  if (e.type === 'item') {
-    const name = stringValue(e.name)
-    const entryText = stringValue(e.entry)
-    if (name && entryText) return `- **${preprocessSpeciesTags(name)}** ${preprocessSpeciesTags(entryText)}`
-    if (entryText) return preprocessSpeciesTags(entryText)
-    if (name) return preprocessSpeciesTags(name)
-    return ''
-  }
-
-  if (typeof e.entry === 'string') return preprocessSpeciesTags(e.entry)
-  if (Array.isArray(e.entries)) {
-    return e.entries.map((child: unknown) => renderSpeciesEntry(child, depth)).filter(Boolean).join('\n\n')
-  }
-
-  return ''
-}
-
-/**
- * Renders a 5e-tools table as a Markdown table.
- */
-function renderSpeciesTable(e: Record<string, unknown>): string {
-  const caption = stringValue(e.caption)
-  const colLabels = Array.isArray(e.colLabels) ? e.colLabels.map(String) : []
-  const rows = Array.isArray(e.rows) ? e.rows : []
-
-  const lines: string[] = []
-  if (caption) lines.push(`**${preprocessSpeciesTags(caption)}**\n`)
-  if (colLabels.length) {
-    lines.push(`| ${colLabels.join(' | ')} |`)
-    lines.push(`| ${colLabels.map(() => '---').join(' | ')} |`)
-  }
-  for (const row of rows) {
-    const cells = Array.isArray(row)
-      ? row.map(cell => {
-          if (typeof cell === 'string') return preprocessSpeciesTags(cell, true)
-          if (typeof cell === 'number') return String(cell)
-          if (cell && typeof cell === 'object') {
-            const c = cell as Record<string, unknown>
-            if (typeof c.roll === 'object' && c.roll) {
-              const r = c.roll as Record<string, unknown>
-              return r.min !== undefined && r.max !== undefined ? `${r.min}-${r.max}` : String(c.roll)
-            }
-            return String(cell)
-          }
-          return ''
-        })
-      : []
-    if (cells.length) lines.push(`| ${cells.join(' | ')} |`)
-  }
-  return lines.join('\n')
+  return renderEntry(entry, depth, { titleCaseTags: true })
 }
 
 /** Regex patterns that signal a minimum character level in a trait name or text. */
