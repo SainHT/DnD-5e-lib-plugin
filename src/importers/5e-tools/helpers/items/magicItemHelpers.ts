@@ -48,6 +48,10 @@ export interface MagicItemMarkdownData {
   cursed: boolean
   /** Whether the item is wondrous. */
   wondrous: boolean
+  /** Whether the item is a staff. */
+  staff: boolean
+  /** Whether the item is sentient. */
+  sentient: boolean
   /** Weight in pounds. */
   weight: number | null
   /** Short description used in frontmatter. */
@@ -70,6 +74,10 @@ export interface MagicItemMarkdownData {
   description: string
   /** Spells grouped by charge cost. */
   spellCharges: MagicItemSpellCharge[]
+  /** Formatted spell-cast strings for frontmatter `casts`. */
+  casts: string[]
+  /** Structured effects for the `vault-magic-item` fence. */
+  effects: Record<string, unknown>[]
   /** Additional 5etools tables found in entries. */
   tables: MagicItemTable[]
   /** Variant items declared by an item group. */
@@ -96,11 +104,48 @@ export function magicItemRarity(record: Record<string, unknown>): string {
   return stringValue(record.rarity)?.toLowerCase() ?? 'unknown'
 }
 
+const TYPE_CODE_TO_NAME: Readonly<Record<string, string>> = {
+  M: 'Melee Weapon',
+  R: 'Ranged Weapon',
+  A: 'Ammunition',
+  AF: 'Ammunition',
+  AMMO: 'Ammunition',
+  LA: 'Light Armor',
+  MA: 'Medium Armor',
+  HA: 'Heavy Armor',
+  S: 'Shield',
+  SH: 'Shield',
+  P: 'Potion',
+  POT: 'Potion',
+  POTION: 'Potion',
+  RG: 'Ring',
+  RING: 'Ring',
+  RD: 'Rod',
+  ROD: 'Rod',
+  SC: 'Scroll',
+  SCROLL: 'Scroll',
+  WD: 'Wand',
+  WAND: 'Wand',
+  ST: 'Staff',
+  STAFF: 'Staff',
+  SCF: 'Spellcasting Focus',
+  INS: 'Instrument',
+}
+
+const ARMOR_NAMES = new Set([
+  'padded armor', 'leather armor', 'studded leather armor', 'hide armor',
+  'chain shirt', 'scale mail', 'breastplate', 'half plate armor',
+  'ring mail', 'chain mail', 'splint armor', 'plate armor',
+])
+
 /**
  * Determines the human-readable category for a magic item.
  *
+ * Wondrous items are a subset of magic items (`wondrous === true`), not the
+ * default category for all magic items.
+ *
  * @param record Raw 5etools magic-item record.
- * @returns Item category such as `Wondrous Item`, `Staff`, or `Item Group`.
+ * @returns Item category such as `Wondrous Item`, `Staff`, `Weapon`, `Armor`, or `Magic Item`.
  */
 export function magicItemTypeName(record: Record<string, unknown>): string {
   if (magicItemRarity(record) === 'varies' && (Array.isArray(record.items) || record.itemType === 'Item Group')) {
@@ -109,12 +154,38 @@ export function magicItemTypeName(record: Record<string, unknown>): string {
   if (record.staff === true) return 'Staff'
   if (record.wondrous === true) return 'Wondrous Item'
   const code = itemTypeCode(record.type)
-  if (code === 'M' || code === 'R') return 'Magic Weapon'
-  if (code === 'LA' || code === 'MA' || code === 'HA' || code === 'S') return 'Magic Armor'
-  if (record.armor === true) return 'Magic Armor'
-  if (record.weapon === true || record.weaponCategory === 'simple' || record.weaponCategory === 'martial') return 'Magic Weapon'
+  if (code && TYPE_CODE_TO_NAME[code]) return TYPE_CODE_TO_NAME[code]
+  if (record.armor === true) return 'Armor'
+  if (record.weapon === true || record.weaponCategory === 'simple' || record.weaponCategory === 'martial') return 'Weapon'
   if (record.type === 'Item Group') return 'Item Group'
+  if (code === 'GV' || Array.isArray(record.requires)) {
+    return magicVariantTypeName(record)
+  }
   return 'Magic Item'
+}
+
+function magicVariantTypeName(record: Record<string, unknown>): string {
+  if (record.ammo === true) return 'Ammunition'
+  const reqs = Array.isArray(record.requires)
+    ? record.requires.filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+    : []
+  for (const req of reqs) {
+    const reqCode = itemTypeCode(req.type)
+    if (reqCode === 'A' || reqCode === 'AF' || req.arrow === true || req.bolt === true) return 'Ammunition'
+    if (reqCode === 'S') return 'Shield'
+    if (req.armor === true || reqCode === 'LA' || reqCode === 'MA' || reqCode === 'HA') return 'Armor'
+    if (req.weapon === true || req.sword === true || req.axe === true || req.bow === true
+      || req.crossbow === true || req.polearm === true || req.spear === true
+      || typeof req.dmgType === 'string' || typeof req.weaponCategory === 'string'
+      || reqCode === 'M' || reqCode === 'R') {
+      return 'Weapon'
+    }
+    if (reqCode === 'SCF') return 'Spellcasting Focus'
+    if (typeof req.name === 'string') {
+      return ARMOR_NAMES.has(req.name.trim().toLowerCase()) ? 'Armor' : 'Weapon'
+    }
+  }
+  return 'Generic Variant'
 }
 
 /**
@@ -205,10 +276,10 @@ export function magicItemMetrics(record: Record<string, unknown>): {
  * @returns A cleaned single-sentence summary or empty text.
  */
 export function magicItemSummary(record: Record<string, unknown>): string {
-  if (typeof record.summary === 'string') return cleanInlineTags(record.summary).trim()
+  if (typeof record.summary === 'string') return cleanInlineTags(record.summary, record).trim()
   if (typeof record.entries === 'undefined') return ''
   const first = firstEntryText(record.entries)
-  return cleanInlineTags(first).replace(/\s+/g, ' ').trim()
+  return cleanInlineTags(first, record).replace(/\s+/g, ' ').trim()
 }
 
 /**
@@ -236,20 +307,41 @@ export function firstEntryText(value: unknown): string {
  * Removes 5etools inline tags and converts common tags to readable text.
  *
  * @param value Raw 5etools text.
+ * @param record Optional record for interpolating `{=...}` variant template placeholders.
  * @returns Clean Markdown/plain text.
  */
-export function cleanInlineTags(value: string): string {
-  return preprocessTags(value, { links: false, normalizeWhitespace: 'collapse' })
+export function cleanInlineTags(value: string, record?: Record<string, unknown>): string {
+  const expanded = expandVariantPlaceholders(value, record)
+  return preprocessTags(expanded, { links: false, normalizeWhitespace: 'collapse' })
+}
+
+function expandVariantPlaceholders(value: string, record?: Record<string, unknown>): string {
+  return value
+    .replace(/\{#itemEntry\s+([^}|]+)(?:\|[^}]*)?\}/g, (_match, name: string) => {
+      if (name.trim().toLowerCase().startsWith('armor of resistance')) {
+        return 'You have resistance to the specified damage type while wearing this armor.'
+      }
+      return name.trim()
+    })
+    .replace(/\{=([a-zA-Z0-9_/]+)\}/g, (_match, key: string) => {
+      if (record && typeof record[key] === 'string') return record[key] as string
+      if (key === 'dmgType') return 'damage'
+      if (key === 'baseName/a') return 'a'
+      if (key === 'baseName/at') return 'A'
+      if (key === 'baseName/l') return 'weapon'
+      return ''
+    })
 }
 
 /**
  * Converts a 5etools entry tree into readable Markdown.
  *
  * @param entries Raw 5etools `entries` value.
+ * @param record Optional record for variant placeholder interpolation.
  * @returns Markdown description.
  */
-export function magicItemEntriesMarkdown(entries: unknown): string {
-  return renderEntryValue(entries, 0).trim()
+export function magicItemEntriesMarkdown(entries: unknown, record?: Record<string, unknown>): string {
+  return renderEntryValue(entries, 0, record).trim()
 }
 
 /**
@@ -259,36 +351,36 @@ export function magicItemEntriesMarkdown(entries: unknown): string {
  * @param depth Current named-heading depth.
  * @returns Rendered Markdown.
  */
-function renderEntryValue(value: unknown, depth: number): string {
-  if (typeof value === 'string') return cleanInlineTags(value)
+function renderEntryValue(value: unknown, depth: number, record?: Record<string, unknown>): string {
+  if (typeof value === 'string') return cleanInlineTags(value, record)
   if (Array.isArray(value)) {
-    return value.map(entry => renderEntryValue(entry, depth)).filter(Boolean).join('\n\n')
+    return value.map(entry => renderEntryValue(entry, depth, record)).filter(Boolean).join('\n\n')
   }
   if (!value || typeof value !== 'object') return ''
   const entry = value as Record<string, unknown>
   const entryType = typeof entry.type === 'string' ? entry.type.trim().toLowerCase() : ''
   if (entryType === 'list' && Array.isArray(entry.items)) {
-    return renderListItems(entry.items, depth)
+    return renderListItems(entry.items, depth, record)
   }
   if (Array.isArray(entry.rows) && Array.isArray(entry.colLabels)) {
-    return magicItemTableMarkdown(normalizeMagicItemTable(entry))
+    return magicItemTableMarkdown(normalizeMagicItemTable(entry, record))
   }
   const name = stringValue(entry.name)
   if (name) {
     const nested = typeof entry.entries !== 'undefined'
-      ? renderEntryValue(entry.entries, depth + 1)
+      ? renderEntryValue(entry.entries, depth + 1, record)
       : typeof entry.entry === 'string'
-        ? cleanInlineTags(entry.entry)
+        ? cleanInlineTags(entry.entry, record)
         : ''
-    const cleanName = cleanInlineTags(name).replace(/[.:]$/, '').trim()
+    const cleanName = cleanInlineTags(name, record).replace(/[.:]$/, '').trim()
     if (!nested) return `**${cleanName}.**`
     if (nested.startsWith('- ') || nested.startsWith('| ') || nested.startsWith('**')) {
       return `**${cleanName}.**\n\n${nested}`
     }
     return `**${cleanName}.** ${nested}`
   }
-  if (typeof entry.entry === 'string') return cleanInlineTags(entry.entry)
-  if (typeof entry.entries !== 'undefined') return renderEntryValue(entry.entries, depth)
+  if (typeof entry.entry === 'string') return cleanInlineTags(entry.entry, record)
+  if (typeof entry.entries !== 'undefined') return renderEntryValue(entry.entries, depth, record)
   return ''
 }
 
@@ -299,23 +391,23 @@ function renderEntryValue(value: unknown, depth: number): string {
  * @param depth Current recursive entry depth.
  * @returns Markdown bullet list text.
  */
-function renderListItems(items: unknown[], depth: number): string {
+function renderListItems(items: unknown[], depth: number, record?: Record<string, unknown>): string {
   return items.flatMap(item => {
     if (typeof item === 'string') {
-      const text = cleanInlineTags(item).trim()
+      const text = cleanInlineTags(item, record).trim()
       return text ? [`- ${text}`] : []
     }
     if (!item || typeof item !== 'object') return []
     const object = item as Record<string, unknown>
     if (typeof object.entry === 'string') {
-      const text = cleanInlineTags(object.entry).trim()
+      const text = cleanInlineTags(object.entry, record).trim()
       if (!text) return []
       const nested = Array.isArray(object.entries)
-        ? renderEntryValue(object.entries, depth + 1)
+        ? renderEntryValue(object.entries, depth + 1, record)
         : ''
       return [`- ${text}${nested ? `\n\n${nested}` : ''}`]
     }
-    const rendered = renderEntryValue(object, depth + 1).trim()
+    const rendered = renderEntryValue(object, depth + 1, record).trim()
     return rendered ? [`- ${rendered}`] : []
   }).join('\n')
 }
@@ -356,16 +448,16 @@ function visitTableEntries(value: unknown, tables: MagicItemTable[]): void {
  * @param table Raw 5etools table object.
  * @returns Normalized table.
  */
-export function normalizeMagicItemTable(table: Record<string, unknown>): MagicItemTable {
+export function normalizeMagicItemTable(table: Record<string, unknown>, record?: Record<string, unknown>): MagicItemTable {
   const headers = Array.isArray(table.colLabels)
-    ? table.colLabels.flatMap(label => typeof label === 'string' ? [cleanInlineTags(label)] : [])
+    ? table.colLabels.flatMap(label => typeof label === 'string' ? [cleanInlineTags(label, record)] : [])
     : []
   const rows = Array.isArray(table.rows)
     ? table.rows.flatMap(row => {
       if (!Array.isArray(row)) return []
       return [{
         cells: row.map(cell => typeof cell === 'string'
-          ? cleanInlineTags(cell)
+          ? cleanInlineTags(cell, record)
           : typeof cell === 'number' ? String(cell) : ''),
       }]
     })
@@ -404,7 +496,7 @@ export function magicItemSpellCharges(record: Record<string, unknown>): MagicIte
     : undefined
   const source = chargesObject && typeof chargesObject === 'object'
     ? chargesObject
-    : casts && typeof casts === 'object'
+    : casts && typeof casts === 'object' && !Array.isArray(casts)
       ? casts
       : null
   if (!source) return []
@@ -417,11 +509,105 @@ export function magicItemSpellCharges(record: Record<string, unknown>): MagicIte
     if (!Array.isArray(value)) continue
     for (const spell of value) {
       if (typeof spell !== 'string') continue
-      const name = spell.split('|', 1)[0]?.replace(/^[^|]*?\./, '').trim() ?? ''
-      spells.push({ name: name ? titleCase(name) : spell, chargeCost: cost })
+      spells.push({ name: cleanSpellName(spell), chargeCost: cost })
     }
   }
   return spells
+}
+
+/**
+ * Formats attached spells into frontmatter `casts` strings compatible with `parseCast`.
+ */
+export function magicItemCasts(record: Record<string, unknown>): string[] {
+  const out: string[] = []
+  if (Array.isArray(record.casts)) {
+    for (const entry of record.casts) {
+      if (typeof entry === 'string' && entry.trim()) out.push(entry.trim())
+    }
+  }
+  const attached = record.attachedSpells
+  if (!attached || typeof attached !== 'object' || Array.isArray(attached)) return [...new Set(out)]
+  const map = attached as Record<string, unknown>
+
+  if (map.charges && typeof map.charges === 'object') {
+    for (const [cost, list] of Object.entries(map.charges as Record<string, unknown>)) {
+      if (!Array.isArray(list)) continue
+      const suffix = cost === '1' ? '1 charge' : `${cost} charges`
+      for (const spell of list) {
+        if (typeof spell === 'string') out.push(`${cleanSpellName(spell)} (${suffix})`)
+      }
+    }
+  }
+  if (map.daily && typeof map.daily === 'object') {
+    for (const [freq, list] of Object.entries(map.daily as Record<string, unknown>)) {
+      if (!Array.isArray(list)) continue
+      const count = freq.replace(/e$/i, '')
+      for (const spell of list) {
+        if (typeof spell === 'string') out.push(`${cleanSpellName(spell)} (${count}/day)`)
+      }
+    }
+  }
+  if (Array.isArray(map.will)) {
+    for (const spell of map.will) {
+      if (typeof spell === 'string') out.push(`${cleanSpellName(spell)} (at will)`)
+    }
+  }
+  return [...new Set(out)]
+}
+
+/**
+ * Builds structured `vault-magic-item` effects from 5etools item fields.
+ */
+export function magicItemEffects(record: Record<string, unknown>, itemType: string): Record<string, unknown>[] {
+  const effects: Record<string, unknown>[] = []
+  const acBonus = signedNumber(record.bonusAc)
+  if (acBonus !== null && acBonus !== 0) {
+    effects.push({ type: 'ac_bonus', amount: acBonus })
+  }
+
+  const isWeaponLike = /weapon|ammunition|staff/i.test(itemType)
+    || record.weapon === true
+    || record.ammo === true
+    || record.weaponCategory === 'simple'
+    || record.weaponCategory === 'martial'
+  const weaponBonus = signedNumber(record.bonusWeapon)
+  if (weaponBonus !== null && weaponBonus !== 0 && isWeaponLike) {
+    effects.push({ type: 'weapon_attack_bonus', amount: weaponBonus })
+    effects.push({ type: 'weapon_damage_bonus', amount: weaponBonus })
+  } else {
+    const atkBonus = signedNumber(record.bonusWeaponAttack)
+    if (atkBonus !== null && atkBonus !== 0) effects.push({ type: 'weapon_attack_bonus', amount: atkBonus })
+    const dmgBonus = signedNumber(record.bonusWeaponDamage)
+    if (dmgBonus !== null && dmgBonus !== 0) effects.push({ type: 'weapon_damage_bonus', amount: dmgBonus })
+  }
+
+  const spellAtk = signedNumber(record.bonusSpellAttack)
+  if (spellAtk !== null && spellAtk !== 0) {
+    effects.push({ type: 'spell_attack_bonus', amount: spellAtk })
+  }
+  const spellDc = signedNumber(record.bonusSpellSaveDc)
+  if (spellDc !== null && spellDc !== 0) {
+    effects.push({ type: 'spell_save_dc_bonus', amount: spellDc })
+  }
+
+  if (record.ability && typeof record.ability === 'object' && !Array.isArray(record.ability)) {
+    const abilityObj = record.ability as Record<string, unknown>
+    const staticObj = abilityObj.static && typeof abilityObj.static === 'object'
+      ? (abilityObj.static as Record<string, unknown>)
+      : abilityObj
+    for (const ab of ['str', 'dex', 'con', 'int', 'wis', 'cha']) {
+      const score = staticObj[ab]
+      if (typeof score === 'number' && Number.isInteger(score) && score >= 10) {
+        effects.push({ type: 'ability_score_set', ability: ab, score })
+      }
+    }
+  }
+  return effects
+}
+
+function cleanSpellName(spell: string): string {
+  const name = spell.split('|', 1)[0]?.replace(/^[^|]*?\./, '').trim() ?? ''
+  return name ? titleCase(name) : spell
 }
 
 /**

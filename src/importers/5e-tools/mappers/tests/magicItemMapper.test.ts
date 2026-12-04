@@ -101,9 +101,10 @@ describe('magic item mapper', () => {
     expect(markdown).not.toContain('  - "item"\n')
     expect(markdown).not.toContain('item/magic')
     expect(markdown).not.toContain('srd-5-2-1')
-    expect(markdown).toContain('*Uncommon | Source: XDMG*')
+    expect(markdown).toContain('*Wondrous Item, uncommon | Source: XDMG*')
     expect(markdown).toContain('This bag has an extradimensional space.')
-    expect(markdown).toContain('```vault-item\nweight: 15\n```')
+    expect(markdown).not.toContain('```vault-item')
+    expect(markdown).not.toContain('```vault-magic-item')
     expect(markdown).toMatch(/export_hash: "sha256-[0-9a-f]{12}"/)
   })
 
@@ -119,6 +120,15 @@ describe('magic item mapper', () => {
     expect(markdown).toContain('bonus_weapon: "+2"')
     expect(markdown).toContain('bonus_saving_throw: "+2"')
     expect(markdown).toContain('bonus_spell_attack: "+2"')
+    expect(markdown).toContain('staff: true')
+    expect(markdown).toContain('casts:')
+    expect(markdown).toContain('  - "Magic Missile (1 charge)"')
+    expect(markdown).toContain('  - "Fireball (5 charges)"')
+    expect(markdown).toContain('```vault-magic-item')
+    expect(markdown).toContain('  - type: "ac_bonus"\n    amount: 2')
+    expect(markdown).toContain('  - type: "weapon_attack_bonus"\n    amount: 2')
+    expect(markdown).toContain('  - type: "weapon_damage_bonus"\n    amount: 2')
+    expect(markdown).toContain('  - type: "spell_attack_bonus"\n    amount: 2')
     expect(markdown).toContain('| Spell | Charge Cost |')
     expect(markdown).toContain('| Magic Missile | 1 |')
     expect(markdown).toContain('| Cone Of Cold | 5 |')
@@ -212,5 +222,198 @@ describe('magic item mapper', () => {
     expect(markdown).toContain('charges: 3')
     expect(markdown).toContain('recharge: "dawn"')
     expect(markdown).toContain('recharge_amount: "1d3"')
+  })
+
+  it('distinguishes magic items from wondrous items', async () => {
+    const ring = await mapMagicItemRecord({
+      name: 'Ring of Protection',
+      source: 'DMG',
+      type: 'RG',
+      rarity: 'rare',
+      reqAttune: true,
+      bonusAc: '+1',
+      bonusSavingThrow: '+1',
+      entries: ['You gain a +1 bonus to AC and saving throws while wearing this ring.'],
+    })
+    expect(ring.markdown).toContain('item_type: "Ring"')
+    expect(ring.markdown).not.toContain('wondrous: true')
+    expect(ring.markdown).toContain('*Ring, rare (requires attunement) | Source: DMG*')
+    expect(ring.markdown).toContain('```vault-magic-item')
+    expect(ring.markdown).toContain('  - type: "ac_bonus"\n    amount: 1')
+
+    const genericMagic = await mapMagicItemRecord({
+      name: 'Mystery Relic',
+      source: 'DMG',
+      rarity: 'uncommon',
+      entries: ['A mysterious relic.'],
+    })
+    expect(genericMagic.markdown).toContain('item_type: "Magic Item"')
+    expect(genericMagic.markdown).not.toContain('wondrous: true')
+  })
+
+  it('imports magicvariants.json with inherits flattening, _copy resolution, and SRD/reprint filtering', async () => {
+    const created: Record<string, string> = {}
+    const vault: ItemVault = {
+      exists: async path => path in created,
+      list: async () => ({ files: [], folders: [] }),
+      read: async () => JSON.stringify({
+        magicvariant: [
+          {
+            name: '+1 Weapon',
+            type: 'GV|DMG',
+            requires: [{ weapon: true }],
+            inherits: {
+              namePrefix: '+1 ',
+              source: 'DMG',
+              reprintedAs: ['+1 Weapon|XDMG'],
+              rarity: 'uncommon',
+              bonusWeapon: '+1',
+              entries: ['You have a {=bonusWeapon} bonus to attack and damage rolls made with this magic weapon.'],
+            },
+          },
+          {
+            name: '+1 Weapon',
+            type: 'GV|XDMG',
+            requires: [{ weapon: true }],
+            inherits: {
+              namePrefix: '+1 ',
+              source: 'XDMG',
+              srd52: true,
+              rarity: 'uncommon',
+              bonusWeapon: '+1',
+              entries: ['You have a {=bonusWeapon} bonus to attack and damage rolls made with this magic weapon.'],
+            },
+          },
+          {
+            name: 'Acheron Blade',
+            type: 'GV|DMG',
+            requires: [{ sword: true }],
+            inherits: {
+              namePrefix: 'Acheron Blade ',
+              source: 'EGW',
+              rarity: 'rare',
+              reqAttune: true,
+              bonusWeapon: '+1',
+              entries: ['You gain a {=bonusWeapon} bonus to attack and damage rolls made with this magic weapon.'],
+            },
+          },
+          {
+            name: 'Base Guardian Blade',
+            type: 'GV|XDMG',
+            requires: [{ sword: true }],
+            inherits: {
+              source: 'AU',
+              rarity: 'uncommon',
+              reqAttune: true,
+              entries: ['Base guardian property.'],
+            },
+          },
+          {
+            name: 'Studious Guardian Blade',
+            source: 'AU',
+            _copy: {
+              name: 'Base Guardian Blade',
+              source: 'AU',
+              _mod: {
+                'inherits.entries': {
+                  mode: 'appendArr',
+                  items: { type: 'entries', name: 'Studious', entries: ['Evolved studious property.'] },
+                },
+                'inherits.rarity': { mode: 'setProp', value: 'rare' },
+              },
+            },
+          },
+        ],
+      }),
+      create: async (path, content) => {
+        created[path] = content
+      },
+    }
+
+    await expect(importItems(vault, 'magicvariants.json', DEFAULT_NOTE_FOLDERS)).resolves.toEqual({ imported: 3, skipped: 1 })
+    expect(Object.keys(created).sort()).toEqual([
+      'Homebrew/5etools/magic-items/acheron-blade.md',
+      'Homebrew/5etools/magic-items/base-guardian-blade.md',
+      'Homebrew/5etools/magic-items/studious-guardian-blade.md',
+    ])
+
+    const acheron = created['Homebrew/5etools/magic-items/acheron-blade.md']
+    expect(acheron).toContain('item_type: "Weapon"')
+    expect(acheron).not.toContain('wondrous: true')
+    expect(acheron).toContain('You gain a +1 bonus to attack and damage rolls made with this magic weapon.')
+    expect(acheron).toContain('  - type: "weapon_attack_bonus"\n    amount: 1')
+    expect(acheron).toContain('  - type: "weapon_damage_bonus"\n    amount: 1')
+
+    const studious = created['Homebrew/5etools/magic-items/studious-guardian-blade.md']
+    expect(studious).toContain('rarity: "rare"')
+    expect(studious).toContain('Base guardian property.')
+    expect(studious).toContain('**Studious.** Evolved studious property.')
+  })
+
+  it('resolves {#itemEntry ...} references from itemGroup with and without explicit source', async () => {
+    const created: Record<string, string> = {}
+    const vault: ItemVault = {
+      exists: async path => path in created,
+      list: async () => ({ files: [], folders: [] }),
+      read: async () => JSON.stringify({
+        item: [
+          {
+            name: 'Acid Absorbing Tattoo',
+            source: 'TCE',
+            resist: ['acid'],
+            rarity: 'very rare',
+            reqAttune: true,
+            wondrous: true,
+            entries: ['{#itemEntry Absorbing Tattoo|TCE}'],
+          },
+          {
+            name: 'Potion of Fire Resistance',
+            source: 'DMG',
+            type: 'P',
+            rarity: 'uncommon',
+            entries: ['{#itemEntry Potion of Resistance}'],
+          },
+        ],
+        itemGroup: [
+          {
+            name: 'Absorbing Tattoo',
+            source: 'TCE',
+            entries: [
+              'Produced by a special needle, this magic tattoo features designs that emphasize one color.',
+              {
+                type: 'entries',
+                name: 'Tattoo Attunement',
+                entries: ['To attune to this item, you hold the needle to your skin.'],
+              },
+              {
+                type: 'entries',
+                name: 'Damage Absorption',
+                entries: ['When you take damage of the chosen type, you can use your reaction to gain immunity.'],
+              },
+            ],
+          },
+          {
+            name: 'Potion of Resistance',
+            source: 'DMG',
+            entries: ['When you drink this potion, you gain resistance to one type of damage for 1 hour.'],
+          },
+        ],
+      }),
+      create: async (path, content) => {
+        created[path] = content
+      },
+    }
+
+    await expect(importItems(vault, 'items.json', DEFAULT_NOTE_FOLDERS)).resolves.toEqual({ imported: 2, skipped: 0 })
+
+    const tattoo = created['Homebrew/5etools/magic-items/acid-absorbing-tattoo.md']
+    expect(tattoo).toContain('Produced by a special needle, this magic tattoo features designs that emphasize one color.')
+    expect(tattoo).toContain('**Tattoo Attunement.** To attune to this item, you hold the needle to your skin.')
+    expect(tattoo).toContain('**Damage Absorption.** When you take damage of the chosen type, you can use your reaction to gain immunity.')
+    expect(tattoo).not.toContain('{#itemEntry')
+
+    const potion = created['Homebrew/5etools/magic-items/potion-of-fire-resistance.md']
+    expect(potion).toContain('item_type: "Potion"')
+    expect(potion).toContain('When you drink this potion, you gain resistance to one type of damage for 1 hour.')
   })
 })

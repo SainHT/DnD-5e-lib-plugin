@@ -119,4 +119,50 @@ describe('5etools import pipeline', () => {
     expect(readSpy).toHaveBeenNthCalledWith(1, 'data/spells.json')
     expect(readSpy).toHaveBeenNthCalledWith(2, 'data/fluff.json')
   })
+
+  it('shares itemGroup and itemEntry definitions across item JSON files in a folder', async () => {
+    const files: Record<string, string> = {
+      'data/items.json': JSON.stringify({
+        item: [],
+        itemGroup: [
+          {
+            name: 'Armor of Resistance',
+            source: 'XDMG',
+            entries: ['You have Resistance to one damage type while you wear this armor.'],
+          },
+        ],
+      }),
+      'data/magicvariants.json': JSON.stringify({
+        magicvariant: [
+          {
+            name: 'Armor of Acid Resistance',
+            type: 'GV|XDMG',
+            requires: [{ type: 'LA|XPHB' }],
+            inherits: {
+              source: 'XDMG',
+              rarity: 'rare',
+              reqAttune: true,
+              entries: ['{#itemEntry Armor of Resistance|XDMG}'],
+            },
+          },
+        ],
+      }),
+    }
+    const created: Record<string, string> = {}
+    const adapter: WritableVault = {
+      exists: async path => path === 'data' || path in files || path in created,
+      list: async () => ({ files: ['data/magicvariants.json', 'data/items.json'], folders: [] }),
+      read: async path => files[path],
+      create: async (path, content) => {
+        created[path] = content
+      },
+    }
+
+    const report = await new FiveEToolsImportCoordinator(adapter).import('data')
+
+    expect(report.imported).toBe(1)
+    expect(created['Homebrew/5etools/magic-items/armor-of-acid-resistance.md']).toContain(
+      'You have Resistance to one damage type while you wear this armor.',
+    )
+  })
 })

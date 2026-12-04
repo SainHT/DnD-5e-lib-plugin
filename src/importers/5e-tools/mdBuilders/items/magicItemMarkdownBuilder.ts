@@ -9,13 +9,12 @@ import {
   magicItemSpellTable,
   magicItemTags,
   type MagicItemMarkdownData,
-} from '../../helpers/items//magicItemHelpers'
-import { titleCase } from '../../helpers/mapperHelpers'
+} from '../../helpers/items/magicItemHelpers'
 import {
   assembleItemNote,
   buildHeading,
   buildItemFrontmatter,
-  buildVaultItemYamlFence,
+  toYaml,
 } from '../itemMarkdownBuilder'
 
 /**
@@ -33,11 +32,13 @@ export async function buildMagicItemMarkdown(data: MagicItemMarkdownData): Promi
       itemType: data.itemType,
       weight: data.weight,
       extra: {
+        ...(data.wondrous ? { wondrous: true } : {}),
+        ...(data.staff ? { staff: true } : {}),
+        ...(data.sentient ? { sentient: true } : {}),
         rarity: data.rarity,
         requires_attunement: data.requiresAttunement,
         ...(data.attunementRestriction ? { attunement_restriction: data.attunementRestriction } : {}),
-        cursed: data.cursed,
-        wondrous: data.wondrous,
+        ...(data.cursed ? { cursed: true } : {}),
         ...(data.charges !== null ? { charges: data.charges } : {}),
         ...(data.recharge ? { recharge: data.recharge } : {}),
         ...(data.rechargeAmount ? { recharge_amount: data.rechargeAmount } : {}),
@@ -45,6 +46,7 @@ export async function buildMagicItemMarkdown(data: MagicItemMarkdownData): Promi
         ...(data.bonusWeapon ? { bonus_weapon: data.bonusWeapon } : {}),
         ...(data.bonusSavingThrow !== null ? { bonus_saving_throw: `+${data.bonusSavingThrow}` } : {}),
         ...(data.bonusSpellAttack !== null ? { bonus_spell_attack: `+${data.bonusSpellAttack}` } : {}),
+        ...(data.casts.length ? { casts: data.casts } : {}),
         ...(data.summary ? { summary: data.summary } : {}),
         ...(data.variants.length ? { variants: data.variants } : {}),
       },
@@ -55,18 +57,19 @@ export async function buildMagicItemMarkdown(data: MagicItemMarkdownData): Promi
 }
 
 /**
- * Builds the heading, subtitle, description, charge, spell, and vault metadata.
+ * Builds the heading, subtitle, description, charge, spell, and vault-magic-item metadata.
  *
  * @param data Normalized magic-item values.
  * @returns Markdown body excluding frontmatter.
  */
 function buildMagicItemBody(data: MagicItemMarkdownData): string {
-  const lines = [buildHeading(data.name, titleCase(data.rarity), data.source)]
-  if (data.attunementRestriction) {
-    lines.push('', `*Requires attunement ${data.attunementRestriction}*`)
-  } else if (data.requiresAttunement) {
-    lines.push('', '*Requires attunement*')
-  }
+  const attunementSuffix = data.attunementRestriction
+    ? ` (requires attunement ${data.attunementRestriction})`
+    : data.requiresAttunement
+      ? ' (requires attunement)'
+      : ''
+  const subtitle = `${data.itemType}, ${data.rarity}${attunementSuffix}`
+  const lines = [buildHeading(data.name, subtitle, data.source)]
   if (data.description) lines.push('', data.description)
 
   if (data.spellCharges.length) {
@@ -77,33 +80,11 @@ function buildMagicItemBody(data: MagicItemMarkdownData): string {
     lines.push('', '### Variants', '', '| Variant |', '| --- |', ...data.variants.map((variant: string) => `| ${variant} |`))
   }
 
-  const vaultData = buildVaultItemData(data)
-  const vaultBlock = buildVaultItemYamlFence(vaultData)
-  if (vaultBlock.length) {
-    lines.push('', ...vaultBlock)
+  if (data.effects.length > 0) {
+    const yaml = toYaml({ effects: data.effects }).trimEnd()
+    lines.push('', '```vault-magic-item', yaml, '```')
   }
   return lines.join('\n')
-}
-
-/**
- * Builds structured `vault-item` fields for charges and combat bonuses.
- *
- * @param data Normalized magic-item values.
- * @returns Ordered vault-item YAML mapping.
- */
-function buildVaultItemData(data: MagicItemMarkdownData): Record<string, unknown> {
-  return {
-    ...(data.weight !== null ? { weight: data.weight } : {}),
-    ...(data.charges !== null ? { charges: data.charges } : {}),
-    ...(data.recharge ? { recharge: data.recharge } : {}),
-    ...(data.rechargeAmount ? { recharge_amount: data.rechargeAmount } : {}),
-    ...(data.bonusAc !== null ? { bonus_ac: data.bonusAc } : {}),
-    ...(data.bonusWeapon ? { bonus_weapon: data.bonusWeapon } : {}),
-    ...(data.bonusSavingThrow !== null ? { bonus_saving_throw: data.bonusSavingThrow } : {}),
-    ...(data.bonusSpellAttack !== null ? { bonus_spell_attack: data.bonusSpellAttack } : {}),
-    ...(data.requiresAttunement ? { requires_attunement: data.requiresAttunement } : {}),
-    ...(data.attunementRestriction ? { attunement_restriction: data.attunementRestriction } : {}),
-  }
 }
 
 
