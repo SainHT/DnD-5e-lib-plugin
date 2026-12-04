@@ -16,6 +16,11 @@ import { featTags } from '../helpers/featHelpers'
  */
 export async function buildFeatMarkdown(data: FeatMarkdownData): Promise<string> {
   const body = buildBody(data)
+  const named = data.benefits.filter(benefit => typeof benefit.name === 'string' && benefit.name.trim() !== '')
+  const listed = named.length > 0 ? named : data.benefits
+  const benefitCount = Math.max(1, listed.length)
+  const modelledCount = listed.filter(benefit => (benefit.effects?.length ?? 0) > 0).length
+
   return renderEntityNote(
     buildFrontmatter({
       title: data.name,
@@ -24,8 +29,8 @@ export async function buildFeatMarkdown(data: FeatMarkdownData): Promise<string>
         kind: data.kind,
         ...(data.prerequisite ? { prerequisite: data.prerequisite } : {}),
         ...(data.abilityIncrease ? { abilities: data.abilityIncrease.options } : {}),
-        benefit_count: Math.max(1, data.benefits.filter(benefit => benefit.key !== 'overview').length),
-        modelled_count: data.abilityIncrease ? 1 : 0,
+        benefit_count: benefitCount,
+        modelled_count: modelledCount,
       },
       tags: featTags(data.kind, data.source),
       aliases: [data.name],
@@ -91,6 +96,13 @@ function renderEffectYaml(effect: Record<string, unknown>, indent: number): stri
     `${padding}- type: ${JSON.stringify(String(effect.type))}`,
     ...Object.entries(effect)
       .filter(([key]) => key !== 'type')
-      .map(([key, value]) => `${padding}  ${key}: ${Array.isArray(value) ? `[${value.join(', ')}]` : String(value)}`),
+      .map(([key, value]) => {
+        const formatted = Array.isArray(value)
+          ? `[${value.join(', ')}]`
+          : typeof value === 'string'
+            ? JSON.stringify(value)
+            : String(value)
+        return `${padding}  ${key}: ${formatted}`
+      }),
   ]
 }

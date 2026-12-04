@@ -27,7 +27,7 @@ export async function mapFeat(record: FiveEToolsRecord): Promise<MappedNote> {
   const kind = featKind(record.category)
   const prerequisite = prerequisiteText(record.prerequisite)
   const abilityIncrease = abilityIncreaseFromRecord(record.ability)
-  const benefits = benefitsFromEntries(record.entries, abilityIncrease)
+  const benefits = benefitsFromEntries(record.entries, abilityIncrease, record)
 
   return {
     kind: 'feat',
