@@ -241,3 +241,27 @@ export function traitsFromEntries(entries: unknown): BackgroundTrait[] {
   traits.unshift({ key: 'overview', text: overviewText })
   return traits
 }
+
+/**
+ * Normalizes 5e-tools `startingEquipment` blocks so single-option equipment
+ * keyed as `_` is emitted as `A` (matching the plugin's lettered display).
+ *
+ * @param value Raw `startingEquipment` value from a background record.
+ * @returns Normalized `startingEquipment` value, or `null` when absent.
+ */
+export function normalizeStartingEquipment(value: unknown): unknown {
+  if (value == null) return null
+  const normalizeBlock = (block: unknown): unknown => {
+    if (!block || typeof block !== 'object' || Array.isArray(block)) return block
+    const record = block as Record<string, unknown>
+    if (!Object.prototype.hasOwnProperty.call(record, '_') || 'A' in record || 'a' in record) {
+      return block
+    }
+    const out: Record<string, unknown> = {}
+    for (const [key, val] of Object.entries(record)) {
+      out[key === '_' ? 'A' : key] = val
+    }
+    return out
+  }
+  return Array.isArray(value) ? value.map(normalizeBlock) : normalizeBlock(value)
+}
