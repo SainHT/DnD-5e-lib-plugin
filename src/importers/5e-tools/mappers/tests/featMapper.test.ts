@@ -131,4 +131,80 @@ describe('feat mapper', () => {
     expect(markdown).toContain('[[feats/tough|Tough]]')
     expect(markdown).toContain('Ask your Wizard about Perception.')
   })
+
+  it('emits structured effects for resistances, immunities, senses, proficiencies, and numeric bonuses', async () => {
+    const note = await mapFeat({
+      name: 'Boon of the Stormborn',
+      source: 'FRHoF',
+      category: 'EB',
+      prerequisite: [{ level: 19 }],
+      ability: [{ choose: { from: ['int', 'wis', 'cha'] }, max: 30 }],
+      resist: ['lightning'],
+      immune: ['poison'],
+      conditionImmune: ['frightened'],
+      senses: [{ blindsight: 15 }],
+      bonusSenses: [{ darkvision: 60 }],
+      skillProficiencies: [{ perception: true }],
+      expertise: [{ perception: true }],
+      armorProficiencies: [{ light: true, shield: true }],
+      weaponProficiencies: [{ martial: true }],
+      toolProficiencies: [{ "cook's utensils": true }],
+      entries: [
+        'You gain the following benefits.',
+        { type: 'entries', name: 'Storm Resistance', entries: ['You have Resistance to Lightning damage.'] },
+        { type: 'entries', name: 'Antitoxic', entries: ['You have Immunity to Poison damage and the Frightened condition.'] },
+        { type: 'entries', name: 'Senses', entries: ['You gain Blindsight 15 feet and Darkvision 60 feet.'] },
+        { type: 'entries', name: 'Training', entries: ['You gain proficiency in Perception, Expertise in Perception, Light armor, Shields, Martial weapons, and Cook\'s Utensils.'] },
+        { type: 'entries', name: 'Quickness', entries: ['Your Speed increases by 30 feet. You gain a +5 bonus to initiative.'] },
+      ],
+    })
+
+    expect(note.markdown).toContain('max: 30')
+    expect(note.markdown).toContain('type: "resistance"')
+    expect(note.markdown).toContain('value: "lightning"')
+    expect(note.markdown).toContain('type: "immunity"')
+    expect(note.markdown).toContain('value: "poison"')
+    expect(note.markdown).toContain('type: "condition_immunity"')
+    expect(note.markdown).toContain('value: "frightened"')
+    expect(note.markdown).toContain('type: "sense"')
+    expect(note.markdown).toContain('sense: "blindsight"')
+    expect(note.markdown).toContain('extends: 60')
+    expect(note.markdown).toContain('type: "skill_proficiency"')
+    expect(note.markdown).toContain('type: "expertise"')
+    expect(note.markdown).toContain('type: "armor_training"')
+    expect(note.markdown).toContain('type: "weapon_proficiency"')
+    expect(note.markdown).toContain('type: "tool_proficiency"')
+    expect(note.markdown).toContain('tool: "cooks-utensils"')
+    expect(note.markdown).toContain('type: "speed"')
+    expect(note.markdown).toContain('add: true')
+    expect(note.markdown).toContain('type: "initiative_bonus"')
+    expect(note.markdown).toContain('modelled_count: 6')
+  })
+
+  it('emits hp_bonus_per_level for Tough and passive_bonus for Observant', async () => {
+    const tough = (await mapFeat({
+      name: 'Tough',
+      source: 'XPHB',
+      category: 'O',
+      entries: ['Your Hit Point maximum increases by an amount equal to twice your character level when you gain this feat.'],
+    })).markdown
+    expect(tough).toContain('type: "hp_bonus_per_level"')
+    expect(tough).toContain('amount: 2')
+    expect(tough).toContain('modelled_count: 1')
+
+    const observant = (await mapFeat({
+      name: 'Observant',
+      source: 'PHB',
+      entries: [
+        {
+          type: 'list',
+          items: ['You have a +5 bonus to your passive Wisdom ({@skill Perception}) and passive Intelligence ({@skill Investigation}) scores.'],
+        },
+      ],
+    })).markdown
+    expect(observant).toContain('type: "passive_bonus"')
+    expect(observant).toContain('skill: "perception"')
+    expect(observant).toContain('skill: "investigation"')
+    expect(observant).toContain('amount: 5')
+  })
 })

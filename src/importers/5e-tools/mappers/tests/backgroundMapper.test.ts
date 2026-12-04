@@ -184,6 +184,8 @@ describe('background mapper — older edition (Acolyte / PHB)', () => {
     expect(note.markdown).toContain('```vault-background')
     expect(note.markdown).not.toContain('ability_options:')
     expect(note.markdown).toContain('starting_equipment:')
+    expect(note.markdown).toContain('  - A:')
+    expect(note.markdown).not.toContain('  - _:')
 
     expect(note.markdown).toMatch(/export_hash: "sha256-[0-9a-f]{12}"/)
   })

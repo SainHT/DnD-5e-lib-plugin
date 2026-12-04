@@ -3,6 +3,7 @@
  */
 import {
   exportHash,
+  preprocessTags as sharedPreprocessTags,
   sourceForRecord,
   stringValue,
 } from './mapperHelpers'
@@ -234,15 +235,7 @@ export function textFromEntries(higherLevel: unknown, entries?: unknown): string
  * @returns Markdown-safe human-readable prose.
  */
 export function preprocessTags(value: string): string {
-  return value
-    .replace(/\{@scaledamage\s+([^|}]+)\|[^|}]+\|([^}]+)\}/gi, '$2')
-    .replace(/\{@damage\s+([^}]+)\}/gi, '$1')
-    .replace(/\{@(?:b|bold)\s+([^}]+)\}/gi, '**$1**')
-    .replace(/\{@(?:i|italic)\s+([^}]+)\}/gi, '*$1*')
-    .replace(/\{@(?:spell|condition|item|creature|class|skill)\s+([^|}]+)(?:\|[^}]+)?\}/gi, '$1')
-    .replace(/\{@variantrule\s+[^|}]+\|[^|}]+\|([^}]+)\}/gi, '$1')
-    .replace(/\{@(?:hit|dc)\s+([^}]+)\}/gi, '$1')
-    .replace(/\{@link\s+([^|}]+)(?:\|[^}]+)?\}/gi, '$1')
+  return sharedPreprocessTags(value, { links: false, dcPrefix: false })
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   exportHash,
   firstNumber,
   firstString,
+  preprocessTags,
   slug,
   sourceForRecord,
   stringValue,
@@ -102,14 +103,7 @@ export function itemTags(itemType: string, _source: string): string[] {
  * @returns Plain text with inline tags removed.
  */
 export function cleanItemTags(value: string): string {
-  return value
-    .replace(/\{@dc\s+([^}]+)\}/gi, 'DC $1')
-    .replace(/\{@(?:damage|skill|spell|condition|creature|action|item|hazard|variantrule)\s+([^}|]+)(?:\|[^}|]*)*\|?([^}]*)\}/gi,
-      (_match, name: string, display: string) => display?.trim() || name.trim())
-    .replace(/\{@[^|\s}]+\s+([^}|]+)(?:\|[^}]*)?\}/gi, '$1')
-    .replace(/\n/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return preprocessTags(value, { links: false, normalizeWhitespace: 'collapse' })
 }
 
 /**

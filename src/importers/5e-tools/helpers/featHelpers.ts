@@ -7,11 +7,13 @@
 import {
   ABILITY_NAMES,
   exportHash,
-  replaceFiveEToolsLinks,
+  normalizeVaultSkillName,
+  preprocessTags as sharedPreprocessTags,
   slug as genericSlug,
   sourceForRecord,
   stringValue,
 } from './mapperHelpers'
+import { resolveToolSlug } from '../../../derive/tools.js'
 
 export { exportHash, sourceForRecord }
 
@@ -90,10 +92,7 @@ export function featTags(kind: string, _source: string): string[] {
  * @returns Markdown text with reference and dice tags resolved.
  */
 export function preprocessFeatTags(value: string): string {
-  const withLinks = replaceFiveEToolsLinks(value)
-    .replace(/\{@dice\s+([^}]+)\}/gi, (_match, dice: string) => dice.trim())
-
-  return preprocessTags(withLinks)
+  return sharedPreprocessTags(value, { dcPrefix: false })
 }
 
 /**
@@ -103,16 +102,7 @@ export function preprocessFeatTags(value: string): string {
  * @returns Markdown-safe human-readable prose.
  */
 export function preprocessTags(value: string): string {
-  return value
-    .replace(/\{@scaledamage\s+([^|}]+)\|[^|}]+\|([^}]+)\}/gi, '$2')
-    .replace(/\{@damage\s+([^}]+)\}/gi, '$1')
-    .replace(/\{@(?:b|bold)\s+([^}]+)\}/gi, '**$1**')
-    .replace(/\{@(?:i|italic)\s+([^}]+)\}/gi, '*$1*')
-    .replace(/\{@(?:spell|condition|item|creature|class|skill|sense)\s+([^|}]+)(?:\|[^}]+)?\}/gi, '$1')
-    .replace(/\{@itemProperty\s+([^|}]+)(?:\|[^|}]*)?(?:\|([^}]+))?\}/gi, '$2')
-    .replace(/\{@variantrule\s+[^|}]+\|[^|}]+\|([^}]+)\}/gi, '$1')
-    .replace(/\{@(?:hit|dc)\s+([^}]+)\}/gi, '$1')
-    .replace(/\{@link\s+([^|}]+)(?:\|[^}]+)?\}/gi, '$1')
+  return sharedPreprocessTags(value, { links: false, dcPrefix: false })
 }
 
 /**
@@ -160,7 +150,11 @@ export function prerequisiteText(value: unknown): string {
  * @param abilityIncrease Optional ability increase derived from the record.
  * @returns Ordered benefits suitable for body and fence rendering.
  */
-export function benefitsFromEntries(entries: unknown, abilityIncrease: AbilityIncrease | null): FeatBenefit[] {
+export function benefitsFromEntries(
+  entries: unknown,
+  abilityIncrease: AbilityIncrease | null,
+  record?: Record<string, unknown>,
+): FeatBenefit[] {
   const values = Array.isArray(entries) ? entries : []
   const overview: string[] = []
   const benefits: FeatBenefit[] = []
@@ -171,13 +165,257 @@ export function benefitsFromEntries(entries: unknown, abilityIncrease: AbilityIn
       if (entry.name) {
         const name = preprocessFeatTags(entry.name)
         benefits.push({ key: slug(name), name, text })
-      }
-      else overview.push(text)
+      } else overview.push(text)
     } else overview.push(textFromEntry(entry))
   }
   if (overview.length > 0) benefits.unshift({ key: 'overview', text: overview.join('\n\n') })
+  if (benefits.length === 0) benefits.push({ key: 'overview', text: '' })
+
+  for (const benefit of benefits) {
+    const textEffects = textEffectsFromBenefit(benefit.text)
+    if (textEffects.length > 0) appendEffects(benefit, textEffects)
+  }
+
+  if (record) {
+    const recordEffects = recordEffectsFromFeat(record)
+    for (const effect of recordEffects) {
+      const target = findTargetBenefit(benefits, effect)
+      if (target) appendEffects(target, [effect])
+    }
+  }
+
   if (abilityIncrease) benefits.unshift(abilityIncrease.benefit)
-  return benefits.length > 0 ? benefits : [{ key: 'overview', text: '' }]
+  return benefits
+}
+
+const ARMOR_CATEGORIES = new Set(['light', 'medium', 'heavy', 'shield'])
+const WEAPON_CATEGORIES = new Set(['simple', 'martial', 'advanced', 'improvised'])
+
+/**
+ * Extracts structured sheet effects from a 5etools feat record's top-level fields.
+ *
+ * @param record Raw 5etools feat record.
+ * @returns Array of structured effect objects.
+ */
+export function recordEffectsFromFeat(record: Record<string, unknown>): Record<string, unknown>[] {
+  const effects: Record<string, unknown>[] = []
+
+  if (Array.isArray(record.resist)) {
+    for (const entry of record.resist) {
+      if (typeof entry === 'string' && entry.trim()) {
+        effects.push({ type: 'resistance', value: entry.trim().toLowerCase() })
+      }
+    }
+  }
+
+  if (Array.isArray(record.immune)) {
+    for (const entry of record.immune) {
+      if (typeof entry === 'string' && entry.trim()) {
+        effects.push({ type: 'immunity', value: entry.trim().toLowerCase() })
+      }
+    }
+  }
+
+  if (Array.isArray(record.conditionImmune)) {
+    for (const entry of record.conditionImmune) {
+      if (typeof entry === 'string' && entry.trim()) {
+        effects.push({ type: 'condition_immunity', value: entry.trim().toLowerCase() })
+      }
+    }
+  }
+
+  if (Array.isArray(record.senses)) {
+    for (const item of record.senses) {
+      if (!item || typeof item !== 'object') continue
+      for (const [sense, range] of Object.entries(item as Record<string, unknown>)) {
+        if (typeof range === 'number' && Number.isFinite(range)) {
+          effects.push({ type: 'sense', sense: sense.trim().toLowerCase(), range })
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(record.bonusSenses)) {
+    for (const item of record.bonusSenses) {
+      if (!item || typeof item !== 'object') continue
+      for (const [sense, range] of Object.entries(item as Record<string, unknown>)) {
+        if (typeof range === 'number' && Number.isFinite(range)) {
+          effects.push({ type: 'sense', sense: sense.trim().toLowerCase(), range, extends: range })
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(record.skillProficiencies)) {
+    for (const item of record.skillProficiencies) {
+      if (!item || typeof item !== 'object') continue
+      for (const [skill, granted] of Object.entries(item as Record<string, unknown>)) {
+        if (granted === true) {
+          effects.push({ type: 'skill_proficiency', skill: normalizeVaultSkillName(skill) })
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(record.expertise)) {
+    for (const item of record.expertise) {
+      if (!item || typeof item !== 'object') continue
+      for (const [skill, granted] of Object.entries(item as Record<string, unknown>)) {
+        if (granted === true) {
+          effects.push({ type: 'expertise', skill: normalizeVaultSkillName(skill) })
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(record.savingThrowProficiencies)) {
+    for (const item of record.savingThrowProficiencies) {
+      if (!item || typeof item !== 'object') continue
+      for (const [ability, granted] of Object.entries(item as Record<string, unknown>)) {
+        const key = ability.trim().toLowerCase()
+        if (granted === true && ABILITY_NAMES[key]) {
+          effects.push({ type: 'saving_throw_proficiency', ability: key })
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(record.armorProficiencies)) {
+    for (const item of record.armorProficiencies) {
+      if (!item || typeof item !== 'object') continue
+      for (const [category, granted] of Object.entries(item as Record<string, unknown>)) {
+        const key = category.trim().toLowerCase()
+        if (granted === true && ARMOR_CATEGORIES.has(key)) {
+          effects.push({ type: 'armor_training', category: key })
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(record.weaponProficiencies)) {
+    for (const item of record.weaponProficiencies) {
+      if (!item || typeof item !== 'object') continue
+      for (const [category, granted] of Object.entries(item as Record<string, unknown>)) {
+        const key = category.trim().toLowerCase()
+        if (granted === true && WEAPON_CATEGORIES.has(key)) {
+          effects.push({ type: 'weapon_proficiency', category: key })
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(record.toolProficiencies)) {
+    for (const item of record.toolProficiencies) {
+      if (!item || typeof item !== 'object') continue
+      for (const [tool, granted] of Object.entries(item as Record<string, unknown>)) {
+        if (granted !== true) continue
+        const toolSlug = resolveToolSlug(tool) ?? resolveToolSlug(tool.replace(/'/g, ''))
+        if (toolSlug) {
+          effects.push({ type: 'tool_proficiency', tool: toolSlug })
+        }
+      }
+    }
+  }
+
+  return effects
+}
+
+/**
+ * Extracts numeric bonuses and movement effects from a benefit's prose text.
+ *
+ * @param text Rendered benefit text.
+ * @returns Array of structured effect objects.
+ */
+function textEffectsFromBenefit(text: string): Record<string, unknown>[] {
+  const effects: Record<string, unknown>[] = []
+
+  const initMatch = /\+(\d+)\s+bonus\s+to\s+initiative\b/i.exec(text)
+  if (initMatch) {
+    effects.push({ type: 'initiative_bonus', amount: Number(initMatch[1]) })
+  }
+
+  const passiveMatch = /\+(\d+)\s+bonus\s+to\s+your\s+passive\s+([^.]+)/i.exec(text)
+  if (passiveMatch) {
+    const amount = Number(passiveMatch[1])
+    const clause = passiveMatch[2]
+    const skillMatches = clause.match(/\b(perception|investigation|insight)\b/gi) ?? []
+    for (const skill of new Set(skillMatches.map(s => s.toLowerCase()))) {
+      effects.push({ type: 'passive_bonus', skill, amount })
+    }
+  }
+
+  if (/hit\s+point\s+maximum\s+increases\s+by\s+an\s+amount\s+equal\s+to\s+twice\s+your\s+(?:character\s+)?level/i.test(text)) {
+    effects.push({ type: 'hp_bonus_per_level', amount: 2 })
+  } else {
+    const hpMatch = /hit\s+point\s+maximum\s+increases\s+by\s+(\d+)\b/i.exec(text)
+    if (hpMatch) {
+      effects.push({ type: 'hp_bonus', amount: Number(hpMatch[1]) })
+    }
+  }
+
+  const speedMatch = /(?:your\s+)?(?:walking\s+)?speed\s+increases\s+by\s+(\d+)\s+feet\b/i.exec(text)
+  if (speedMatch) {
+    effects.push({ type: 'speed', amount: Number(speedMatch[1]), add: true })
+  }
+
+  const modeSpeedMatch = /gain\s+a\s+(climb|swim|fly|burrow)\s+speed\s+equal\s+to\s+your\s+speed\b/i.exec(text)
+  if (modeSpeedMatch) {
+    effects.push({ type: 'speed', mode: modeSpeedMatch[1].toLowerCase(), equalsWalk: true })
+  }
+
+  return effects
+}
+
+function findTargetBenefit(benefits: FeatBenefit[], effect: Record<string, unknown>): FeatBenefit | undefined {
+  const named = benefits.filter(b => b.key !== 'overview')
+  const candidates = named.length > 0 ? named : benefits
+  const keywords = keywordsForEffect(effect)
+
+  for (const keyword of keywords) {
+    const match = candidates.find(b => `${b.name ?? ''} ${b.text}`.toLowerCase().includes(keyword))
+    if (match) return match
+  }
+
+  return candidates[0] ?? benefits[0]
+}
+
+function keywordsForEffect(effect: Record<string, unknown>): string[] {
+  const type = String(effect.type ?? '')
+  switch (type) {
+    case 'resistance':
+      return [String(effect.value ?? ''), 'resistance'].filter(Boolean)
+    case 'immunity':
+    case 'condition_immunity':
+      return [String(effect.value ?? ''), 'immunity', 'immune'].filter(Boolean)
+    case 'sense':
+      return [String(effect.sense ?? '')].filter(Boolean)
+    case 'skill_proficiency':
+    case 'expertise': {
+      const skill = String(effect.skill ?? '').replace(/_/g, ' ')
+      return [skill, type === 'expertise' ? 'expertise' : 'proficiency'].filter(Boolean)
+    }
+    case 'saving_throw_proficiency':
+      return ['saving throw']
+    case 'armor_training':
+      return [String(effect.category ?? ''), 'armor', 'shield'].filter(Boolean)
+    case 'weapon_proficiency':
+      return [String(effect.category ?? ''), 'weapon'].filter(Boolean)
+    case 'tool_proficiency':
+      return [String(effect.tool ?? '').replace(/_/g, ' '), 'proficiency'].filter(Boolean)
+    default:
+      return []
+  }
+}
+
+function appendEffects(benefit: FeatBenefit, incoming: Record<string, unknown>[]): void {
+  const existing = benefit.effects ?? []
+  for (const effect of incoming) {
+    const serialized = JSON.stringify(effect)
+    if (!existing.some(e => JSON.stringify(e) === serialized)) {
+      existing.push(effect)
+    }
+  }
+  if (existing.length > 0) benefit.effects = existing
 }
 
 /**
@@ -191,9 +429,13 @@ export function abilityIncreaseFromRecord(value: unknown): AbilityIncrease | nul
   const options: string[] = []
   let amount = 1
   let count = 1
+  let max = 20
   for (const item of value) {
     if (!item || typeof item !== 'object') continue
     const entry = item as Record<string, unknown>
+    if (typeof entry.max === 'number' && Number.isFinite(entry.max)) {
+      max = entry.max
+    }
     if (entry.choose && typeof entry.choose === 'object') {
       const choose = entry.choose as Record<string, unknown>
       if (Array.isArray(choose.from)) options.push(...choose.from.filter((option): option is string => typeof option === 'string'))
@@ -202,7 +444,7 @@ export function abilityIncreaseFromRecord(value: unknown): AbilityIncrease | nul
       continue
     }
     for (const [ability, rawAmount] of Object.entries(entry)) {
-      if (typeof rawAmount !== 'number') continue
+      if (ability === 'max' || typeof rawAmount !== 'number') continue
       options.push(ability)
       amount = rawAmount
     }
@@ -217,8 +459,8 @@ export function abilityIncreaseFromRecord(value: unknown): AbilityIncrease | nul
     benefit: {
       key: 'ability_score_increase',
       name: 'Ability Score Increase',
-      text: `Increase ${subject} by ${amount}, to a maximum of 20.`,
-      effects: [{ type: 'ability_score_choice', options: uniqueOptions, amount, max: 20 }],
+      text: `Increase ${subject} by ${amount}, to a maximum of ${max}.`,
+      effects: [{ type: 'ability_score_choice', options: uniqueOptions, amount, max }],
     },
   }
 }

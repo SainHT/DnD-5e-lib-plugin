@@ -4,7 +4,7 @@
  * No helper in this module performs I/O.
  */
 import type { FiveEToolsRecord } from '../types'
-import { firstNumber, slug, stringValue } from './mapperHelpers'
+import { firstNumber, preprocessTags, slug, stringValue } from './mapperHelpers'
 
 export interface SubclassFeatureRef {
   name: string
@@ -178,32 +178,7 @@ function collectNestedFeatureRefs(value: unknown, queue: string[]): void {
  * @param linkConditions When true, formats `{@condition ...}` as Obsidian `[[Condition]]` links.
  */
 export function cleanSubclassTags(value: string, linkConditions = false): string {
-  return value
-    .replace(/\{@i\s+([^}]+)\}/gi, (_m, text: string) => `*${text.trim()}*`)
-    .replace(/\{@b\s+([^}]+)\}/gi, (_m, text: string) => `**${text.trim()}**`)
-    .replace(/\{@dc\s+([^}]+)\}/gi, (_m, dc: string) => `DC ${dc.trim()}`)
-    .replace(/\{@condition\s+([^}]+)\}/gi, (_m, body: string) => {
-      const segments = body.split('|')
-      const base = segments[0]?.trim() ?? ''
-      const label = segments[2]?.trim() || base
-      if (!linkConditions) return label
-      return label === base ? `[[${base}]]` : `[[${base}|${label}]]`
-    })
-    .replace(/\{@quickref\s+([^}]+)\}/gi, (_m, body: string) => {
-      const segments = body.split('|')
-      return segments[4]?.trim() || segments[0]?.trim() || ''
-    })
-    .replace(/\{@(?:filter|book|5etools)\s+([^}]+)\}/gi, (_m, body: string) => body.split('|')[0]?.trim() ?? '')
-    .replace(
-      /\{@(?:spell|item|variantrule|action|skill|sense|feat|language|creature|classFeature|subclassFeature)\s+([^}]+)\}/gi,
-      (_m, body: string) => {
-        const segments = body.split('|')
-        return segments[2]?.trim() || segments[0]?.trim() || ''
-      },
-    )
-    .replace(/\{@[^|\s}]+\s+([^}|]+)(?:\|[^}]*)?\}/gi, (_m, text: string) => text.trim())
-    .replace(/[ \t]+/g, ' ')
-    .trim()
+  return preprocessTags(value, { links: false, linkConditions, normalizeWhitespace: 'spaces' })
 }
 
 /**

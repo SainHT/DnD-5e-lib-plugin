@@ -5,7 +5,7 @@
  * `vault-species` fence is consumed by the species catalog and character
  * builder; it carries the parsed traits for each species.
  */
-import { buildFrontmatter, buildHeading, renderEntityNote } from './baseMarkdownBuilder'
+import { buildFrontmatter, buildHeading, renderEntityNote, toYaml } from './baseMarkdownBuilder'
 import { speciesTags, type SpeciesMarkdownData } from '../helpers/speciesHelpers'
 
 /**
@@ -78,6 +78,10 @@ function buildBody(data: SpeciesBuilderInput): string {
     if (trait.level !== undefined) {
       lines.push(`    level: ${trait.level}`)
     }
+  }
+
+  if (data.speciesSpellcasting) {
+    lines.push(toYaml({ speciesSpellcasting: data.speciesSpellcasting }).trimEnd())
   }
 
   lines.push('```')

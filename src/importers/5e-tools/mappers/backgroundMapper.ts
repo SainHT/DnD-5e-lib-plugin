@@ -11,6 +11,7 @@ import { buildBackgroundMarkdown } from '../mdBuilders/backgroundMarkdownBuilder
 import {
   abilitiesFromRecord,
   fixedSkillsFromRecord,
+  normalizeStartingEquipment,
   originFeatFromRecord,
   traitsFromEntries,
 } from '../helpers/backgroundHelpers'
@@ -41,7 +42,7 @@ export async function mapBackground(record: FiveEToolsRecord): Promise<MappedNot
       rawAbility: record.ability ?? null,
       rawSkillProficiencies: record.skillProficiencies ?? null,
       rawToolProficiencies: record.toolProficiencies ?? null,
-      rawStartingEquipment: record.startingEquipment ?? null,
+      rawStartingEquipment: normalizeStartingEquipment(record.startingEquipment),
       traits,
     }),
   }
