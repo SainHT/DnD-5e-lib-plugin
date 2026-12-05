@@ -25,6 +25,7 @@ export interface SpeciesTrait {
 
 /** A single spell granted by a species or lineage. */
 export interface SpeciesSpell {
+  id: string
   name: string
   level: number
   cantrip?: boolean
@@ -249,6 +250,23 @@ const LEVEL_COL_PATTERN = /^(?:level\s*(\d+)|(\d+)(?:st|nd|rd|th)\s+level)$/i
 const CANTRIP_SWAP_FILTER_PATTERN = /replace\s+that\s+cantrip\s+with\s+(?:a|another|different)\b[^.]*?class=([a-z]+)/i
 const CANTRIP_SWAP_PROSE_PATTERN = /replace\s+that\s+cantrip\s+with\s+(?:a|another|different)\s+cantrip\s+from\s+the\s+([a-z]+)\s+spell\s+list/i
 
+function makeSpeciesSpell(
+  name: string,
+  level: number,
+  cantrip: boolean,
+  kind: 'known' | 'innate',
+): SpeciesSpell {
+  const spell: SpeciesSpell = {
+    id: slug(name),
+    name,
+    level,
+    cantrip,
+    kind,
+  }
+  if (kind === 'innate') spell.uses = 1
+  return spell
+}
+
 function formatSpellName(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
@@ -323,9 +341,9 @@ export function extractLineagesFromEntries(entries: unknown): SpeciesLineage[] {
         const cell = String(rawRow[colIdx] ?? '')
         for (const spellName of extractSpellNamesFromText(cell)) {
           if (level === 1) {
-            spells.push({ name: spellName, level: 1, cantrip: true, kind: 'known' })
+            spells.push(makeSpeciesSpell(spellName, 1, true, 'known'))
           } else {
-            spells.push({ name: spellName, level, cantrip: false, kind: 'innate', uses: 1 })
+            spells.push(makeSpeciesSpell(spellName, level, false, 'innate'))
           }
         }
       }
@@ -365,14 +383,7 @@ function collectSpellRefsFromBucket(
       const name = formatSpellName(rawName)
       if (!name) continue
       const isCantrip = hashPart?.toLowerCase() === 'c' || (defaultKind === 'known' && level === 1)
-      const spell: SpeciesSpell = {
-        name,
-        level,
-        cantrip: isCantrip,
-        kind: isCantrip ? 'known' : defaultKind,
-      }
-      if (spell.kind === 'innate') spell.uses = 1
-      addSpell(spell)
+      addSpell(makeSpeciesSpell(name, level, isCantrip, isCantrip ? 'known' : defaultKind))
     }
     return
   }
@@ -403,14 +414,7 @@ function extractSpellsFromEntriesFallback(
     const level = detectTraitLevel(nonTableText) ?? 1
     const isCantrip = level === 1 && /\bcantrip\b/i.test(nonTableText)
     for (const name of spellNames) {
-      const spell: SpeciesSpell = {
-        name,
-        level,
-        cantrip: isCantrip,
-        kind: isCantrip ? 'known' : 'innate',
-      }
-      if (spell.kind === 'innate') spell.uses = 1
-      addSpell(spell)
+      addSpell(makeSpeciesSpell(name, level, isCantrip, isCantrip ? 'known' : 'innate'))
     }
   }
 }

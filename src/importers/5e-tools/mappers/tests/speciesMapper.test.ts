@@ -294,7 +294,8 @@ describe('species mapper — speciesSpellcasting', () => {
     expect(note.markdown).toContain('      - "int"')
     expect(note.markdown).toContain('      - "wis"')
     expect(note.markdown).toContain('      - "cha"')
-    expect(note.markdown).toContain('    - name: "Thaumaturgy"')
+    expect(note.markdown).toContain('    - id: "thaumaturgy"')
+    expect(note.markdown).toContain('      name: "Thaumaturgy"')
   })
 
   it('extracts 2024 lineages and cantripChoice from Elven Lineages table', async () => {
@@ -348,9 +349,9 @@ describe('species mapper — speciesSpellcasting', () => {
     expect(lineages[0]).toMatchObject({
       name: 'Drow',
       spells: [
-        { name: 'Dancing Lights', level: 1, cantrip: true, kind: 'known' },
-        { name: 'Faerie Fire', level: 3, cantrip: false, kind: 'innate', uses: 1 },
-        { name: 'Darkness', level: 5, cantrip: false, kind: 'innate', uses: 1 },
+        { id: 'dancing-lights', name: 'Dancing Lights', level: 1, cantrip: true, kind: 'known' },
+        { id: 'faerie-fire', name: 'Faerie Fire', level: 3, cantrip: false, kind: 'innate', uses: 1 },
+        { id: 'darkness', name: 'Darkness', level: 5, cantrip: false, kind: 'innate', uses: 1 },
       ],
     })
     expect(lineages[1]).toMatchObject({
@@ -404,7 +405,7 @@ describe('species mapper — speciesSpellcasting', () => {
     const fence = extractVaultSpeciesFence(note.markdown)
     const sc = fence.speciesSpellcasting as Record<string, unknown>
     expect(sc.spells).toEqual([
-      { name: 'Thaumaturgy', level: 1, cantrip: true, kind: 'known' },
+      { id: 'thaumaturgy', name: 'Thaumaturgy', level: 1, cantrip: true, kind: 'known' },
     ])
     expect((sc.lineages as Array<Record<string, unknown>>)).toHaveLength(1)
   })
