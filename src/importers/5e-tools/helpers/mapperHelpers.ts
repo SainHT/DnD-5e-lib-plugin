@@ -23,6 +23,27 @@ export function exportHash(body: string): Promise<string> {
   return bodyHash(body)
 }
 
+/**
+ * Normalizes a 5etools `casterProgression` string to the value expected by the rules library.
+ * - Full casters (`"full"`) map to `"1"`.
+ * - `"artificer"` maps to `"1/2-2024"` on every class except the Artificer itself.
+ * - `"1/2"` maps to `"1/2-2024"` when the class's Spellcasting arrives at level 1, and `"1/2"` otherwise.
+ */
+export function normalizeCasterProgression(
+  progression: unknown,
+  className?: string,
+  spellcastingLevel?: number | null,
+): unknown {
+  if (progression === 'full') return '1'
+  if (progression === 'artificer') {
+    return className?.trim().toLowerCase() === 'artificer' ? 'artificer' : '1/2-2024'
+  }
+  if (progression === '1/2' && spellcastingLevel === 1) {
+    return '1/2-2024'
+  }
+  return progression
+}
+
 export function normalizeVaultSkillName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, '_')
 }

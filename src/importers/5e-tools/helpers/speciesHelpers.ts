@@ -23,10 +23,38 @@ export interface SpeciesTrait {
   level?: number
 }
 
-/** Spellcasting ability metadata for a species that grants spells. */
+/** A single spell granted by a species or lineage. */
+export interface SpeciesSpell {
+  id: string
+  name: string
+  level: number
+  cantrip?: boolean
+  kind: 'known' | 'innate'
+  uses?: number
+}
+
+/** Optional cantrip replacement choice on a lineage (e.g. High Elf). */
+export interface SpeciesCantripChoice {
+  spellList: string
+  level: number
+  count: number
+  replaces: string | null
+}
+
+/** A 2024 species lineage option parsed from a lineage table. */
+export interface SpeciesLineage {
+  name: string
+  benefit: string
+  spells: SpeciesSpell[]
+  cantripChoice?: SpeciesCantripChoice | null
+}
+
+/** Spellcasting ability, granted spells, and lineage metadata for a species. */
 export interface SpeciesSpellcastingData {
   trait: string
   ability: string | { choose: string[] }
+  spells?: SpeciesSpell[]
+  lineages?: SpeciesLineage[]
 }
 
 /** All normalized data needed to build a species Markdown note. */
@@ -216,6 +244,215 @@ export function traitsFromEntries(entries: unknown): SpeciesTrait[] {
 }
 
 const SPELL_TAG_PATTERN = /\{@spell\s+[^}]+\}/i
+const SPELL_TAG_GLOBAL = /\{@spell\s+([^|}]+)(?:\|[^}]*)?\}/gi
+const LINEAGE_COL_PATTERN = /^(?:lineage|legacy)$/i
+const LEVEL_COL_PATTERN = /^(?:level\s*(\d+)|(\d+)(?:st|nd|rd|th)\s+level)$/i
+const CANTRIP_SWAP_FILTER_PATTERN = /replace\s+that\s+cantrip\s+with\s+(?:a|another|different)\b[^.]*?class=([a-z]+)/i
+const CANTRIP_SWAP_PROSE_PATTERN = /replace\s+that\s+cantrip\s+with\s+(?:a|another|different)\s+cantrip\s+from\s+the\s+([a-z]+)\s+spell\s+list/i
+
+function makeSpeciesSpell(
+  name: string,
+  level: number,
+  cantrip: boolean,
+  kind: 'known' | 'innate',
+): SpeciesSpell {
+  const spell: SpeciesSpell = {
+    id: slug(name),
+    name,
+    level,
+    cantrip,
+    kind,
+  }
+  if (kind === 'innate') spell.uses = 1
+  return spell
+}
+
+function formatSpellName(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  return trimmed === trimmed.toLowerCase() ? titleCase(trimmed) : trimmed
+}
+
+function extractSpellNamesFromText(text: string): string[] {
+  const names: string[] = []
+  const re = new RegExp(SPELL_TAG_GLOBAL.source, 'gi')
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text)) !== null) {
+    const name = formatSpellName(match[1])
+    if (name && !names.some(n => n.toLowerCase() === name.toLowerCase())) {
+      names.push(name)
+    }
+  }
+  return names
+}
+
+function findLineageTables(node: unknown, out: Array<Record<string, unknown>>): void {
+  if (!node || typeof node !== 'object') return
+  if (Array.isArray(node)) {
+    for (const item of node) findLineageTables(item, out)
+    return
+  }
+  const obj = node as Record<string, unknown>
+  if (obj.type === 'table' && Array.isArray(obj.colLabels) && Array.isArray(obj.rows)) {
+    const firstLabel = preprocessSpeciesTags(String(obj.colLabels[0] ?? ''), false).trim()
+    const hasLevelCol = obj.colLabels.slice(1).some(l => LEVEL_COL_PATTERN.test(String(l ?? '').trim()))
+    if (LINEAGE_COL_PATTERN.test(firstLabel) && hasLevelCol) {
+      out.push(obj)
+    }
+  }
+  if (Array.isArray(obj.entries)) findLineageTables(obj.entries, out)
+  if (Array.isArray(obj.items)) findLineageTables(obj.items, out)
+}
+
+/**
+ * Extracts 2024 species lineages from lineage tables in `record.entries`
+ * (e.g. Elven Lineages, Fiendish Legacies).
+ */
+export function extractLineagesFromEntries(entries: unknown): SpeciesLineage[] {
+  const tables: Array<Record<string, unknown>> = []
+  findLineageTables(entries, tables)
+  if (tables.length === 0) return []
+
+  const lineages: SpeciesLineage[] = []
+  for (const table of tables) {
+    const colLabels = table.colLabels as unknown[]
+    const rows = table.rows as unknown[]
+    const levelCols: Array<{ colIdx: number; level: number }> = []
+    for (let i = 1; i < colLabels.length; i += 1) {
+      const m = LEVEL_COL_PATTERN.exec(String(colLabels[i] ?? '').trim())
+      if (m) {
+        const lvl = parseInt(m[1] ?? m[2], 10)
+        if (Number.isFinite(lvl)) levelCols.push({ colIdx: i, level: lvl })
+      }
+    }
+    if (levelCols.length === 0) continue
+
+    for (const rawRow of rows) {
+      if (!Array.isArray(rawRow) || rawRow.length === 0) continue
+      const name = preprocessSpeciesTags(String(rawRow[0] ?? ''), false).trim()
+      if (!name) continue
+
+      const level1Col = levelCols.find(c => c.level === 1) ?? levelCols[0]
+      const rawLevel1 = String(rawRow[level1Col.colIdx] ?? '')
+      const benefit = preprocessSpeciesTags(rawLevel1, false).trim()
+
+      const spells: SpeciesSpell[] = []
+      for (const { colIdx, level } of levelCols) {
+        const cell = String(rawRow[colIdx] ?? '')
+        for (const spellName of extractSpellNamesFromText(cell)) {
+          if (level === 1) {
+            spells.push(makeSpeciesSpell(spellName, 1, true, 'known'))
+          } else {
+            spells.push(makeSpeciesSpell(spellName, level, false, 'innate'))
+          }
+        }
+      }
+
+      let cantripChoice: SpeciesCantripChoice | null = null
+      const swapMatch = CANTRIP_SWAP_FILTER_PATTERN.exec(rawLevel1) ?? CANTRIP_SWAP_PROSE_PATTERN.exec(rawLevel1)
+      const firstCantrip = spells.find(s => s.level === 1 && s.cantrip)
+      if (swapMatch && firstCantrip) {
+        cantripChoice = {
+          spellList: titleCase(swapMatch[1]),
+          level: 0,
+          count: 1,
+          replaces: firstCantrip.name,
+        }
+      }
+
+      const lineage: SpeciesLineage = { name, benefit, spells }
+      if (cantripChoice) lineage.cantripChoice = cantripChoice
+      lineages.push(lineage)
+    }
+  }
+
+  return lineages
+}
+
+function collectSpellRefsFromBucket(
+  bucket: unknown,
+  level: number,
+  defaultKind: 'known' | 'innate',
+  addSpell: (spell: SpeciesSpell) => void,
+): void {
+  if (Array.isArray(bucket)) {
+    for (const item of bucket) {
+      if (typeof item !== 'string') continue
+      const [base, hashPart] = item.split('#')
+      const rawName = base.split('|')[0]?.trim() ?? ''
+      const name = formatSpellName(rawName)
+      if (!name) continue
+      const isCantrip = hashPart?.toLowerCase() === 'c' || (defaultKind === 'known' && level === 1)
+      addSpell(makeSpeciesSpell(name, level, isCantrip, isCantrip ? 'known' : defaultKind))
+    }
+    return
+  }
+  if (bucket && typeof bucket === 'object') {
+    for (const val of Object.values(bucket as Record<string, unknown>)) {
+      collectSpellRefsFromBucket(val, level, defaultKind, addSpell)
+    }
+  }
+}
+
+function extractSpellsFromEntriesFallback(
+  entries: unknown,
+  addSpell: (spell: SpeciesSpell) => void,
+): void {
+  if (!Array.isArray(entries)) return
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    const e = entry as Record<string, unknown>
+    if (e.type === 'table') continue
+    const childEntries = Array.isArray(e.entries) ? e.entries : e.entry ? [e.entry] : []
+    const nonTableText = childEntries
+      .filter(c => !c || typeof c !== 'object' || (c as Record<string, unknown>).type !== 'table')
+      .map(c => (typeof c === 'string' ? c : JSON.stringify(c)))
+      .join(' ')
+    const spellNames = extractSpellNamesFromText(nonTableText)
+    if (spellNames.length === 0) continue
+
+    const level = detectTraitLevel(nonTableText) ?? 1
+    const isCantrip = level === 1 && /\bcantrip\b/i.test(nonTableText)
+    for (const name of spellNames) {
+      addSpell(makeSpeciesSpell(name, level, isCantrip, isCantrip ? 'known' : 'innate'))
+    }
+  }
+}
+
+function extractSpeciesSpells(
+  record: Record<string, unknown>,
+  excludeSpellNames: Set<string>,
+): SpeciesSpell[] {
+  const seen = new Set<string>()
+  const spells: SpeciesSpell[] = []
+
+  const addSpell = (spell: SpeciesSpell) => {
+    const key = `${spell.name.toLowerCase()}@${spell.level}`
+    if (excludeSpellNames.has(spell.name.toLowerCase()) || seen.has(key)) return
+    seen.add(key)
+    spells.push(spell)
+  }
+
+  const additionalSpells = Array.isArray(record.additionalSpells) ? record.additionalSpells : []
+  for (const rawBlock of additionalSpells) {
+    if (!rawBlock || typeof rawBlock !== 'object') continue
+    const block = rawBlock as Record<string, unknown>
+    const processMap = (map: unknown, kind: 'known' | 'innate') => {
+      if (!map || typeof map !== 'object' || Array.isArray(map)) return
+      for (const [lvlKey, bucket] of Object.entries(map as Record<string, unknown>)) {
+        const parsed = parseInt(lvlKey, 10)
+        const level = Number.isFinite(parsed) && parsed > 0 ? parsed : 1
+        collectSpellRefsFromBucket(bucket, level, kind, addSpell)
+      }
+    }
+    processMap(block.known, 'known')
+    processMap(block.innate, 'innate')
+    processMap(block.prepared, 'innate')
+  }
+
+  extractSpellsFromEntriesFallback(record.entries, addSpell)
+  return spells
+}
 
 function containsSpellTag(value: unknown): boolean {
   if (typeof value === 'string') return SPELL_TAG_PATTERN.test(value)
@@ -281,5 +518,14 @@ export function speciesSpellcastingFromRecord(
     }
   }
 
-  return { trait, ability }
+  const lineages = extractLineagesFromEntries(record.entries)
+  const lineageSpellNames = new Set(
+    lineages.flatMap(l => l.spells.map(s => s.name.toLowerCase())),
+  )
+  const spells = extractSpeciesSpells(record, lineageSpellNames)
+
+  const result: SpeciesSpellcastingData = { trait, ability }
+  if (spells.length > 0) result.spells = spells
+  if (lineages.length > 0) result.lineages = lineages
+  return result
 }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
 import { mapSpecies } from '../../'
+
+function extractVaultSpeciesFence(markdown: string): Record<string, unknown> {
+  const match = markdown.match(/```vault-species\n([\s\S]*?)\n```/)
+  expect(match).not.toBeNull()
+  return parse(match![1]) as Record<string, unknown>
+}
 
 describe('species mapper — 2024 edition (Dragonborn / XPHB)', () => {
   it('maps frontmatter, tags, subtitle, body, vault-species fence, and export_hash', async () => {
@@ -287,5 +294,119 @@ describe('species mapper — speciesSpellcasting', () => {
     expect(note.markdown).toContain('      - "int"')
     expect(note.markdown).toContain('      - "wis"')
     expect(note.markdown).toContain('      - "cha"')
+    expect(note.markdown).toContain('    - id: "thaumaturgy"')
+    expect(note.markdown).toContain('      name: "Thaumaturgy"')
+  })
+
+  it('extracts 2024 lineages and cantripChoice from Elven Lineages table', async () => {
+    const note = await mapSpecies({
+      name: 'Elf',
+      source: 'XPHB',
+      size: ['M'],
+      speed: 30,
+      entries: [
+        {
+          type: 'entries',
+          name: 'Elven Lineage',
+          entries: [
+            'Choose a lineage from the Elven Lineages table.',
+            {
+              type: 'table',
+              caption: 'Elven Lineages',
+              colLabels: ['Lineage', 'Level 1', 'Level 3', 'Level 5'],
+              rows: [
+                [
+                  'Drow',
+                  'The range of your {@sense Darkvision|XPHB} increases to 120 feet. You also know the {@spell Dancing Lights|XPHB} cantrip.',
+                  '{@spell Faerie Fire|XPHB}',
+                  '{@spell Darkness|XPHB}',
+                ],
+                [
+                  'High Elf',
+                  'You know the {@spell Prestidigitation|XPHB} cantrip. Whenever you finish a {@variantrule Long Rest|XPHB}, you can replace that cantrip with a different {@filter cantrip from the Wizard spell list|spells|level=0|class=Wizard}.',
+                  '{@spell Detect Magic|XPHB}',
+                  '{@spell Misty Step|XPHB}',
+                ],
+                [
+                  'Wood Elf',
+                  'Your {@variantrule Speed|XPHB} increases to 35 feet. You also know the {@spell Druidcraft|XPHB} cantrip.',
+                  '{@spell Longstrider|XPHB}',
+                  '{@spell Pass without Trace|XPHB}',
+                ],
+              ],
+            },
+          ],
+        },
+      ],
+    })
+
+    const fence = extractVaultSpeciesFence(note.markdown)
+    const sc = fence.speciesSpellcasting as Record<string, unknown>
+    expect(sc.trait).toBe('Elven Lineage')
+    expect(sc.spells).toBeUndefined()
+    const lineages = sc.lineages as Array<Record<string, unknown>>
+    expect(lineages).toHaveLength(3)
+    expect(lineages[0]).toMatchObject({
+      name: 'Drow',
+      spells: [
+        { id: 'dancing-lights', name: 'Dancing Lights', level: 1, cantrip: true, kind: 'known' },
+        { id: 'faerie-fire', name: 'Faerie Fire', level: 3, cantrip: false, kind: 'innate', uses: 1 },
+        { id: 'darkness', name: 'Darkness', level: 5, cantrip: false, kind: 'innate', uses: 1 },
+      ],
+    })
+    expect(lineages[1]).toMatchObject({
+      name: 'High Elf',
+      cantripChoice: { spellList: 'Wizard', level: 0, count: 1, replaces: 'Prestidigitation' },
+    })
+  })
+
+  it('extracts both Fiendish Legacies and base Thaumaturgy spell for XPHB Tiefling', async () => {
+    const note = await mapSpecies({
+      name: 'Tiefling',
+      source: 'XPHB',
+      size: ['S', 'M'],
+      speed: 30,
+      additionalSpells: [
+        {
+          name: 'Abyssal',
+          ability: { choose: ['int', 'wis', 'cha'] },
+          known: { '1': ['thaumaturgy|xphb#c', 'poison spray|xphb#c'] },
+          innate: { '3': { daily: { '1': ['ray of sickness|xphb'] } }, '5': { daily: { '1': ['hold person|xphb'] } } },
+        },
+      ],
+      entries: [
+        {
+          type: 'entries',
+          name: 'Fiendish Legacy',
+          entries: [
+            {
+              type: 'table',
+              caption: 'Fiendish Legacies',
+              colLabels: ['Legacy', 'Level 1', 'Level 3', 'Level 5'],
+              rows: [
+                [
+                  'Abyssal',
+                  'You have {@variantrule Resistance|XPHB} to Poison damage. You also know the {@spell Poison Spray|XPHB} cantrip.',
+                  '{@spell Ray of Sickness|XPHB}',
+                  '{@spell Hold Person|XPHB}',
+                ],
+              ],
+            },
+          ],
+        },
+        {
+          type: 'entries',
+          name: 'Otherworldly Presence',
+          entries: ['You know the {@spell Thaumaturgy|XPHB} cantrip.'],
+        },
+      ],
+    })
+
+    const fence = extractVaultSpeciesFence(note.markdown)
+    const sc = fence.speciesSpellcasting as Record<string, unknown>
+    expect(sc.spells).toEqual([
+      { id: 'thaumaturgy', name: 'Thaumaturgy', level: 1, cantrip: true, kind: 'known' },
+    ])
+    expect((sc.lineages as Array<Record<string, unknown>>)).toHaveLength(1)
   })
 })

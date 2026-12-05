@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { noteProblems } from '../../../../derive/noteProblems.js'
 import { mapClass } from '../classMapper'
 
 function extractVaultClassFence(markdown: string): Record<string, unknown> {
@@ -120,6 +121,12 @@ describe('mapClass', () => {
 
     const data = fence.data as Record<string, unknown>
     expect(data.casterProgression).toBe('artificer')
+    expect((data.classTableGroups as Array<{ colLabels: string[] }>)[0].colLabels).toEqual([
+      'Plans Known',
+      'Cantrips',
+    ])
+    expect((data.classTableGroups as Array<{ colLabels: string[] }>)[1].colLabels).toEqual(['1', '2'])
+    expect(noteProblems('class', fence)).toEqual([])
     expect(data.saveProficiencies).toEqual(['con', 'int'])
     expect(data.skillChoices).toEqual({ count: 2, options: ['arcana', 'history', 'investigation'] })
     expect(data.startingEquipment).toEqual({
@@ -234,6 +241,8 @@ describe('mapClass', () => {
 
     const fence = extractVaultClassFence(note.markdown)
     const data = fence.data as Record<string, unknown>
+    expect(data.casterProgression).toBe('1/2-2024')
+    expect(noteProblems('class', fence)).toEqual([])
     expect(data.multiclassProficiencies).toEqual({ none: true })
     const features = fence.features as Array<Record<string, unknown>>
     expect(features[0]?.choices).toEqual({ type: 'fighting_style' })
@@ -263,5 +272,61 @@ describe('mapClass', () => {
     expect(note.markdown).toContain(
       '**Multiclassing Proficiencies Gained:** Skills (Choose 1 from sleight of hand, animal handling, stealth)',
     )
+  })
+
+  it('normalizes full casterProgression to "1", passes through spellsKnownProgression, and reports no noteProblems', async () => {
+    const note = await mapClass({
+      name: 'Bard',
+      source: 'PHB',
+      hd: { number: 1, faces: 8 },
+      spellcastingAbility: 'cha',
+      casterProgression: 'full',
+      spellsKnownProgression: [4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15, 16, 18, 19, 19, 20, 22, 22, 22],
+      cantripProgression: [2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+      classTableGroups: [
+        {
+          colLabels: ['{@filter Cantrips Known|spells|level=0|class=Bard}', 'Spells Known'],
+          rows: [[2, 4]],
+        },
+      ],
+    })
+
+    const fence = extractVaultClassFence(note.markdown)
+    const data = fence.data as Record<string, unknown>
+    expect(data.casterProgression).toBe('1')
+    expect(data.spellsKnownProgression).toEqual([
+      4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15, 16, 18, 19, 19, 20, 22, 22, 22,
+    ])
+    expect((data.classTableGroups as Array<{ colLabels: string[] }>)[0].colLabels).toEqual([
+      'Cantrips Known',
+      'Spells Known',
+    ])
+    expect(noteProblems('class', fence)).toEqual([])
+  })
+
+  it('distinguishes 1/2-2024 (Spellcasting at level 1) from 1/2 (Spellcasting at level 2)', async () => {
+    const halfLevel1 = await mapClass({
+      name: 'Lanternkeeper',
+      source: 'HB',
+      hd: { number: 1, faces: 8 },
+      spellcastingAbility: 'wis',
+      casterProgression: '1/2',
+      classFeatures: ['Spellcasting|Lanternkeeper|HB|1'],
+    })
+    const halfLevel2 = await mapClass({
+      name: 'Paladin',
+      source: 'PHB',
+      hd: { number: 1, faces: 10 },
+      spellcastingAbility: 'cha',
+      casterProgression: '1/2',
+      classFeatures: ['Spellcasting|Paladin|PHB|2'],
+    })
+
+    const fence1 = extractVaultClassFence(halfLevel1.markdown)
+    const fence2 = extractVaultClassFence(halfLevel2.markdown)
+    expect((fence1.data as Record<string, unknown>).casterProgression).toBe('1/2-2024')
+    expect((fence2.data as Record<string, unknown>).casterProgression).toBe('1/2')
+    expect(noteProblems('class', fence1)).toEqual([])
+    expect(noteProblems('class', fence2)).toEqual([])
   })
 })
