@@ -218,7 +218,7 @@ function resolveVariantCopy(
   const mod = spec._mod
   if (mod && typeof mod === 'object' && !Array.isArray(mod)) {
     for (const [path, op] of Object.entries(mod as Record<string, unknown>)) {
-      applyVariantMod(resolvedBase as Record<string, unknown>, path.split('.'), op)
+      applyVariantMod(resolvedBase, path.split('.'), op)
     }
   }
 

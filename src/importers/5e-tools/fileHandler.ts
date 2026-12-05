@@ -1,4 +1,5 @@
 import type { FiveEToolsCategory, FiveEToolsRecord } from './types'
+import { isUnknownArray } from './helpers/mapperHelpers'
 
 export interface VaultAdapter {
   exists(path: string, sensitive?: boolean): Promise<boolean>
@@ -121,19 +122,19 @@ export function isJson(path: string): boolean {
 
 function extractRecords(data: Record<string, unknown>, path: string): FiveEToolsRecord[] {
   let records: unknown
-  if (Array.isArray(data.class) || Array.isArray(data.subclass)) {
+  if (isUnknownArray(data.class) || isUnknownArray(data.subclass)) {
     records = [
-      ...(Array.isArray(data.class) ? data.class : []),
-      ...(Array.isArray(data.subclass) ? data.subclass : []),
+      ...(isUnknownArray(data.class) ? data.class : []),
+      ...(isUnknownArray(data.subclass) ? data.subclass : []),
     ]
   } else {
-    const knownKey = Object.keys(JSON_KEY_TO_CATEGORY).find(key => Array.isArray(data[key]))
+    const knownKey = Object.keys(JSON_KEY_TO_CATEGORY).find(key => isUnknownArray(data[key]))
     records = knownKey
       ? data[knownKey]
-      : Object.values(data).find(value => Array.isArray(value))
+      : Object.values(data).find(isUnknownArray)
   }
 
-  if (!Array.isArray(records) || !records.every(record => record && typeof record === 'object' && typeof (record as Record<string, unknown>).name === 'string')) {
+  if (!isUnknownArray(records) || !records.every(record => record && typeof record === 'object' && typeof (record as Record<string, unknown>).name === 'string')) {
     throw new Error(`The JSON file has no named 5etools records: ${path}`)
   }
   return records as FiveEToolsRecord[]

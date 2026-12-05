@@ -7,6 +7,7 @@
 import {
   preprocessTags,
   renderEntry,
+  isUnknownArray,
   slug,
   stringValue,
   titleCase,
@@ -113,7 +114,7 @@ export function speedLabel(speed: unknown): string {
  * @returns First creature type string, or null when absent.
  */
 export function creatureTypeFromRecord(value: unknown): string | null {
-  if (!Array.isArray(value) || value.length === 0) return null
+  if (!isUnknownArray(value) || value.length === 0) return null
   const first = value[0]
   return typeof first === 'string' && first.trim() ? first.trim().toLowerCase() : null
 }

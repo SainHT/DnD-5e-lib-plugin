@@ -5,7 +5,7 @@
  */
 import type { FenceFeature } from '../../../compendium'
 import type { FiveEToolsRecord } from '../types'
-import { firstNumber, slug, stringValue } from './mapperHelpers'
+import { firstNumber, isUnknownArray, slug, stringValue } from './mapperHelpers'
 import { cleanSubclassTags, ordinal, renderSubclassEntries } from './subclassHelpers'
 
 export interface ClassFeatureRef {
@@ -439,8 +439,8 @@ export function buildProgressionTable(
     for (const spec of columnSpecs) {
       const group = groups[spec.groupIndex]
       const matrix = spec.isSpell ? group.rowsSpellProgression : group.rows
-      const levelRow = Array.isArray(matrix) ? matrix[level - 1] : undefined
-      const cell = Array.isArray(levelRow) ? levelRow[spec.colIndex] : undefined
+      const levelRow = isUnknownArray(matrix) ? matrix[level - 1] : undefined
+      const cell = isUnknownArray(levelRow) ? levelRow[spec.colIndex] : undefined
       row.push(formatTableCell(cell))
     }
     rows.push(row)

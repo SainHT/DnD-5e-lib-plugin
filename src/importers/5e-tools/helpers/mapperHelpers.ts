@@ -27,8 +27,12 @@ export function normalizeVaultSkillName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, '_')
 }
 
-export function normalizeVaultSkillList(value: unknown): unknown {
+export function isUnknownArray(value: unknown): value is unknown[] {
   return Array.isArray(value)
+}
+
+export function normalizeVaultSkillList(value: unknown): unknown {
+  return isUnknownArray(value)
     ? value.map(skill => (typeof skill === 'string' ? normalizeVaultSkillName(skill) : skill))
     : value
 }

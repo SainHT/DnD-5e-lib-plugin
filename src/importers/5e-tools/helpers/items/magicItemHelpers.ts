@@ -324,7 +324,7 @@ function expandVariantPlaceholders(value: string, record?: Record<string, unknow
       return name.trim()
     })
     .replace(/\{=([a-zA-Z0-9_/]+)\}/g, (_match, key: string) => {
-      if (record && typeof record[key] === 'string') return record[key] as string
+      if (record && typeof record[key] === 'string') return record[key]
       if (key === 'dmgType') return 'damage'
       if (key === 'baseName/a') return 'a'
       if (key === 'baseName/at') return 'A'

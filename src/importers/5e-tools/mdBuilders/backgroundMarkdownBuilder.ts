@@ -12,7 +12,7 @@
  */
 import { buildFrontmatter, buildHeading, renderEntityNote, toYaml } from './baseMarkdownBuilder'
 import { backgroundTags, type BackgroundMarkdownData } from '../helpers/backgroundHelpers'
-import { ABILITY_NAMES, normalizeVaultSkillList, normalizeVaultSkillName } from '../helpers/mapperHelpers'
+import { ABILITY_NAMES, isUnknownArray, normalizeVaultSkillList, normalizeVaultSkillName } from '../helpers/mapperHelpers'
 
 /**
  * Assembles frontmatter, prose body, and the structured `vault-background` fence.
@@ -139,7 +139,7 @@ function renderFenceField(key: string, value: unknown): string {
 }
 
 function normalizeVaultSkillProficiencies(value: unknown): unknown {
-  if (!Array.isArray(value)) return value
+  if (!isUnknownArray(value)) return value
   return value.map(entry => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
     const normalized: Record<string, unknown> = {}
