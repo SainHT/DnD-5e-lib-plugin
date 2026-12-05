@@ -5,7 +5,7 @@
  */
 import type { FenceFeature } from '../../../compendium'
 import type { FiveEToolsRecord } from '../types'
-import { firstNumber, isUnknownArray, slug, stringValue } from './mapperHelpers'
+import { firstNumber, isUnknownArray, normalizeCasterProgression, slug, stringValue } from './mapperHelpers'
 import { cleanSubclassTags, ordinal, renderSubclassEntries } from './subclassHelpers'
 
 export interface ClassFeatureRef {
@@ -355,6 +355,7 @@ export function buildClassData(cls: FiveEToolsRecord): Record<string, unknown> {
     'spellcastingAbility',
     'preparedSpells',
     'preparedSpellsProgression',
+    'spellsKnownProgression',
     'cantripProgression',
     'preparedSpellsChange',
     'additionalSpells',
@@ -369,7 +370,60 @@ export function buildClassData(cls: FiveEToolsRecord): Record<string, unknown> {
     }
   }
 
+  if (data.casterProgression !== undefined) {
+    data.casterProgression = normalizeCasterProgression(
+      data.casterProgression,
+      stringValue(cls.name) ?? undefined,
+      inferSpellcastingLevel(cls),
+    )
+  }
+
+  if (Array.isArray(data.classTableGroups)) {
+    data.classTableGroups = cleanClassTableGroups(data.classTableGroups)
+  }
+
   return data
+}
+
+function inferSpellcastingLevel(cls: FiveEToolsRecord): number | null {
+  if (Array.isArray(cls.classFeatures)) {
+    for (const raw of cls.classFeatures) {
+      const ref = typeof raw === 'string'
+        ? raw
+        : raw && typeof raw === 'object'
+          ? stringValue((raw as Record<string, unknown>).classFeature)
+          : null
+      if (!ref) continue
+      const parts = ref.split('|')
+      if (parts[0]?.trim().toLowerCase() === 'spellcasting') {
+        const lvl = firstNumber(parts[3])
+        if (lvl !== null) return lvl
+      }
+    }
+  }
+  if (Array.isArray(cls.classTableGroups)) {
+    for (const group of cls.classTableGroups) {
+      if (!group || typeof group !== 'object') continue
+      const rows = (group as Record<string, unknown>).rowsSpellProgression
+      if (Array.isArray(rows) && Array.isArray(rows[0])) {
+        const hasLevel1Slot = rows[0].some(v => typeof v === 'number' && v > 0)
+        if (hasLevel1Slot) return 1
+      }
+    }
+  }
+  return null
+}
+
+function cleanClassTableGroups(groups: unknown[]): unknown[] {
+  return groups.map(group => {
+    if (!group || typeof group !== 'object') return group
+    const g = group as Record<string, unknown>
+    if (!Array.isArray(g.colLabels)) return g
+    return {
+      ...g,
+      colLabels: g.colLabels.map(label => cleanSubclassTags(String(label ?? ''), false)),
+    }
+  })
 }
 
 /**

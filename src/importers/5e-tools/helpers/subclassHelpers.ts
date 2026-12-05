@@ -4,7 +4,7 @@
  * No helper in this module performs I/O.
  */
 import type { FiveEToolsRecord } from '../types'
-import { firstNumber, preprocessTags, slug, stringValue } from './mapperHelpers'
+import { firstNumber, normalizeCasterProgression, preprocessTags, slug, stringValue } from './mapperHelpers'
 
 export interface SubclassFeatureRef {
   name: string
@@ -326,8 +326,10 @@ export function buildSubclassData(subclass: FiveEToolsRecord): Record<string, un
     'casterProgression',
     'spellcastingAbility',
     'preparedSpellsProgression',
+    'spellsKnownProgression',
     'cantripProgression',
     'preparedSpellsChange',
+    'spellList',
     'optionalfeatureProgression',
     'subclassTableGroups',
     'additionalSpells',
@@ -339,7 +341,47 @@ export function buildSubclassData(subclass: FiveEToolsRecord): Record<string, un
       data[key] = subclass[key]
     }
   }
+
+  if (data.casterProgression !== undefined) {
+    data.casterProgression = normalizeCasterProgression(
+      data.casterProgression,
+      stringValue(subclass.className) ?? undefined,
+    )
+  }
+
+  if (typeof data.spellList !== 'string' || !data.spellList.trim()) {
+    const derivedList = extractSubclassSpellList(subclass.additionalSpells)
+    if (derivedList) {
+      data.spellList = derivedList
+    }
+  }
+
   return data
+}
+
+/**
+ * Extracts the first `class=<Name>` filter from `additionalSpells[].expanded`
+ * so third-caster subclasses know which class spell list they learn from.
+ */
+export function extractSubclassSpellList(additionalSpells: unknown): string | null {
+  if (!Array.isArray(additionalSpells)) return null
+  for (const block of additionalSpells) {
+    if (!block || typeof block !== 'object') continue
+    const expanded = (block as Record<string, unknown>).expanded
+    if (!expanded || typeof expanded !== 'object' || Array.isArray(expanded)) continue
+    for (const entries of Object.values(expanded as Record<string, unknown>)) {
+      if (!Array.isArray(entries)) continue
+      for (const entry of entries) {
+        if (!entry || typeof entry !== 'object') continue
+        const all = (entry as Record<string, unknown>).all
+        const match = /(?:^|\|)class=([^|]+)/i.exec(String(all ?? ''))
+        if (match && match[1].trim()) {
+          return match[1].trim()
+        }
+      }
+    }
+  }
+  return null
 }
 
 /**

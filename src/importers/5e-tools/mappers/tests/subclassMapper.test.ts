@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { noteProblems } from '../../../../derive/noteProblems.js'
 import { mapSubclass } from '../subclassMapper'
 import type { FiveEToolsRecord } from '../../types'
 
@@ -234,7 +235,9 @@ describe('subclassMapper', () => {
     expect(data.preparedSpellsProgression).toEqual([0, 0, 3, 4, 4])
     expect(data.cantripProgression).toEqual([0, 0, 2, 2, 2])
     expect(data.preparedSpellsChange).toBe('level')
+    expect(data.spellList).toBe('Sorcerer')
     expect(data.additionalSpells).toEqual(subclass.additionalSpells)
+    expect(noteProblems('subclass', fence)).toEqual([])
   })
 
   it('maps a non-caster subclass without Always-Prepared Spells section', async () => {
@@ -267,5 +270,38 @@ describe('subclassMapper', () => {
     expect(note.markdown).toContain('### Level 3: Way of the Long Death')
     const fence = extractFenceYaml(note.markdown)
     expect((fence.data as Record<string, unknown>).additionalSpells).toBeUndefined()
+  })
+
+  it('passes through spellsKnownProgression and derives spellList for PHB third-casters with no noteProblems', async () => {
+    const subclass: FiveEToolsRecord = {
+      name: 'Eldritch Knight',
+      shortName: 'Eldritch Knight',
+      source: 'PHB',
+      className: 'Fighter',
+      classSource: 'PHB',
+      casterProgression: '1/3',
+      spellcastingAbility: 'int',
+      cantripProgression: [0, 0, 2, 2, 2],
+      spellsKnownProgression: [0, 0, 3, 4, 4],
+      additionalSpells: [
+        {
+          expanded: {
+            '3': [{ all: 'level=1|class=Wizard' }],
+          },
+        },
+      ],
+    }
+
+    const note = await mapSubclass(subclass, {
+      classes: [{ name: 'Fighter', source: 'PHB', subclassTitle: 'Martial Archetype' }],
+    })
+
+    const fence = extractFenceYaml(note.markdown)
+    const data = fence.data as Record<string, unknown>
+    expect(data.casterProgression).toBe('1/3')
+    expect(data.spellcastingAbility).toBe('int')
+    expect(data.spellsKnownProgression).toEqual([0, 0, 3, 4, 4])
+    expect(data.spellList).toBe('Wizard')
+    expect(noteProblems('subclass', fence)).toEqual([])
   })
 })
